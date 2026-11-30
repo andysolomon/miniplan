@@ -7,5 +7,5 @@ Garage was picked over MinIO because MinIO's image is no longer on Docker Hub, a
 ## Consequences
 
 - The server reaches storage only through one Effect service. bigplan swaps the layer behind it, not the callers.
-- A single-node Garage needs a layout, a key and a bucket before first use, so the stack carries an idempotent init Job.
+- Garage bootstraps itself: `garage server --single-node --default-bucket` creates the layout, the key and the bucket from environment variables, so the stack needs no init Job.
 - State is disposable: deleting the cluster deletes every Draft. miniplan has no backup.

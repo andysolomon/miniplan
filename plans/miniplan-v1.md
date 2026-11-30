@@ -9,11 +9,12 @@ Nine phases, one per slice issue. Each phase is a tracer bullet: it cuts through
 ## Architectural decisions
 
 - **Protocol:** the HTTP API of `postplan@0.0.6`. The upstream source is the spec. Fetch it with `scripts/fetch-upstream.sh` into the gitignored `.upstream/` folder and read `package/src/` before porting anything.
+- **Second reference:** [immanuel-peter/postplan](https://github.com/immanuel-peter/postplan) (MIT) is an independent Postplan-like service on Fastify, Postgres and Garage. Its API is its own (`/api/v1`, multipart, `If-Match`), so it is never the protocol spec. We take four things from it and one test idea, listed under "Learned from the second reference" below.
 - **Routes (v1):**
 
   | Route | Phase |
   | --- | --- |
-  | `GET /healthz`, `GET /readyz` | 1, 2 |
+  | `GET /livez`, `GET /healthz`, `GET /readyz` | 1, 2 |
   | `GET /api/me`, `POST /api/api-keys`, `POST /api/api-keys/:apiKeyId/revoke` | 3 |
   | `POST /api/check` | 4 |
   | `POST /api/uploads` | 5, 6 |
@@ -30,8 +31,20 @@ Nine phases, one per slice issue. Each phase is a tracer bullet: it cuts through
 - **Infra:** Alchemy `2.0.0-beta.87` with `@alchemy.run/kubernetes`, copied from `andysolomon/kind-app-template`. Cluster `miniplan`, namespace `miniplan`, host 4210, node port 30210, registry 5030, `publish: 'none'`.
 - **Test strategy:**
   - Unit (`vitest`, `@effect/vitest`): pure modules, the HTML Policy above all.
-  - Integration: the server layer against a real Postgres started with `docker run postgres:18.7` in a vitest global setup, and the in-memory `DraftStorage`.
+  - Integration: the server layer against a real Postgres named by `TEST_DATABASE_URL`, and the in-memory `DraftStorage`. Each test file creates, migrates and drops its own throwaway database, so files run in parallel and leave nothing behind. Without the variable the Postgres-backed files are skipped locally; in CI a missing variable is an error, so they can never skip silently.
   - End to end (`pnpm e2e`): `npx -y postplan@0.0.6` against the cluster, with `POSTPLAN_API_URL`, `POSTPLAN_API_KEY` and a temporary `HOME`. This is the only test of the S3 layer and of wire compatibility.
+
+## Learned from the second reference
+
+| Lesson | Where it lands |
+| --- | --- |
+| Garage needs no init Job. `garage server --single-node --default-bucket` creates the layout, the key and the bucket from `GARAGE_DEFAULT_BUCKET`, `GARAGE_DEFAULT_ACCESS_KEY` and `GARAGE_DEFAULT_SECRET_KEY`. Both flags were confirmed in `dxflrs/garage:v2.6.0` with `garage server --help`. Its `garage.toml` (sqlite engine, replication factor 1) and its `/garage status` health command are the starting point. | Phase 2, task 2.3 |
+| One throwaway database per integration test file through `TEST_DATABASE_URL`, a Postgres service container in CI, and a hard failure when CI lacks the variable. | Test strategy, tasks 1.7 and 2.8 |
+| Liveness must not depend on the database. Its `/healthz` has no dependencies and `/readyz` reports each one. Upstream's `/healthz` runs `SELECT 1`, so we keep that route as upstream has it and add `/livez` for the startup and liveness probes. | Phase 2, task 2.7 |
+| Test the Version-number lock. Upstream already locks the Draft row with `FOR UPDATE`, and so does this repo; a port can drop that silently, so two uploads at once are an explicit test. | Phase 5, tasks 5.2 and 5.5 |
+| An agent guide in the repo (`AGENTS.md`) that states the rules a new session needs. | Phase 1, task 1.8 |
+
+Noted for bigplan, not built here: its `hostess.yml` is a worked example of the cloud shape (managed Postgres with backups, a private object store, a tunnel, migrations as a deploy step), it records orphaned objects for later cleanup, and it serves Drafts on `*.localhost` subdomains with no DNS setup. On this machine `demo.miniplan.localhost` resolves to `::1` only, while the cluster port listens on `127.0.0.1`, so that would need an IPv4 answer or a second listener.
 
 ## Target layout
 
@@ -72,12 +85,13 @@ A pnpm workspace, an Effect v4 server that answers health checks, and the Alchem
 ### Tasks
 
 - [ ] 1.1 Workspace: `package.json` (scripts `dev`, `build`, `typecheck`, `test`, `infra:plan`, `infra:up`, `infra:down`, `url`, `smoke`), `pnpm-workspace.yaml`, `tsconfig.base.json`, `.gitignore`, `.dockerignore`, `.env.example`. Copy from the template and rename.
-- [ ] 1.2 Server: `apps/server/package.json` with exact pins; `src/config.ts` (host, port); `src/http/health.ts`; `src/http/app.ts`; `src/main.ts`. Graceful shutdown on SIGTERM.
-- [ ] 1.3 Tests: `apps/server/test/health.test.ts` asserts 200 and body for `/healthz` and `/readyz`.
+- [ ] 1.2 Server: `apps/server/package.json` with exact pins; `src/config.ts` (host, port); `src/http/health.ts` (`/livez`, `/healthz`, `/readyz`); `src/http/app.ts`; `src/main.ts`. Graceful shutdown on SIGTERM.
+- [ ] 1.3 Tests: `apps/server/test/health.test.ts` asserts 200 and body for `/livez`, `/healthz` and `/readyz`.
 - [ ] 1.4 Image: `Dockerfile`, two stages, `node:24-alpine`, non-root, `node dist/main.js` as PID 1.
 - [ ] 1.5 Infra: copy `infra/*` and `scripts/with-docker.sh`, `smoke.sh`, `public-url.sh` from the template. Set `name: 'miniplan'`, `stackName: 'Miniplan'`, ports 4210 / 30210 / 5030. Add a port-in-use check before the cluster is created.
 - [ ] 1.6 Upstream: `scripts/fetch-upstream.sh` (`npm pack postplan@0.0.6` into `.upstream/`), `NOTICE.md` with the MIT notice.
-- [ ] 1.7 CI: `.github/workflows/ci.yml` runs install, typecheck and test on pull requests.
+- [ ] 1.7 CI: `.github/workflows/ci.yml` runs install, typecheck and test on pull requests, with a `postgres:18.7` service container and `TEST_DATABASE_URL` set from the start.
+- [ ] 1.8 `AGENTS.md`: upstream is the spec, every CLI call uses a temporary `HOME`, the daily commands, and where the glossary, ADRs and plan live.
 
 ---
 
@@ -93,7 +107,8 @@ Both stores in the cluster on persistent volumes, the Secret that carries creden
 ### Acceptance criteria
 
 - [ ] Both StatefulSets are 1/1 and both volume claims are `Bound`
-- [ ] `garage-init` completes on a first and a second `pnpm infra:up`
+- [ ] Garage creates its own layout, key and bucket, and a second `pnpm infra:up` changes nothing
+- [ ] Deleting `postgres-0` does not restart the server pod
 - [ ] Secret values reach pods only through `envFrom`; `.env` is gitignored
 - [ ] `\dt` lists the seven tables
 - [ ] `/healthz` is 503 with the database down; `/readyz` also checks the bucket
@@ -103,12 +118,12 @@ Both stores in the cluster on persistent volumes, the Secret that carries creden
 
 - [ ] 2.1 `scripts/gen-env.mjs`: write a `.env` with a random database password, S3 key pair and Bootstrap Key, only when `.env` is absent.
 - [ ] 2.2 `infra/postgres.ts`: StatefulSet (`postgres:18.7`, 128Mi request), headless Service, volume claim, readiness probe with `pg_isready`.
-- [ ] 2.3 `infra/garage.ts`: ConfigMap with `garage.toml` (replication factor 1), StatefulSet (`dxflrs/garage:v2.6.0`, 64Mi request), Service on 3900, and the `garage-init` Job (layout, key import, bucket, grant). Read the Garage v2.6.0 docs first.
+- [ ] 2.3 `infra/garage.ts`: ConfigMap with `garage.toml` (sqlite engine, replication factor 1), StatefulSet (`dxflrs/garage:v2.6.0`, 64Mi request, command `/garage server --single-node --default-bucket`, env `GARAGE_DEFAULT_BUCKET`, `GARAGE_DEFAULT_ACCESS_KEY`, `GARAGE_DEFAULT_SECRET_KEY`, `GARAGE_RPC_SECRET` from the Secret), volumes for metadata and data, readiness by `/garage status`, Service on 3900. No init Job.
 - [ ] 2.4 `infra/secrets.ts`, `infra/app.config.ts`: add the keys to `secretKeys`, build `DATABASE_URL` and `AWS_ENDPOINT_URL` from the in-cluster Service names. Wire both modules in `infra/alchemy.run.ts` before the workload.
 - [ ] 2.5 `apps/server/src/db/client.ts` and `db/migrations/0001_initial.ts`: port the final schema from `.upstream/package/src/db.js`; run the migrator at start.
 - [ ] 2.6 `apps/server/src/storage/DraftStorage.ts`: service, S3 layer (path-style, upstream's content type and cache header), memory layer.
-- [ ] 2.7 `src/http/health.ts`: `SELECT 1` for `/healthz`, plus a bucket check for `/readyz`.
-- [ ] 2.8 Tests: `test/setup/postgres.ts` (throwaway container), `test/migrations.test.ts`, `test/storage.test.ts`, `test/health.test.ts`. Add the pod-restart check to `scripts/smoke.sh`.
+- [ ] 2.7 `src/http/health.ts`: `/livez` with no dependencies, `SELECT 1` for `/healthz`, and `/readyz` reporting the database, the bucket and the migration version. `infra/workload.ts`: startup and liveness probes on `/livez`, readiness on `/readyz`.
+- [ ] 2.8 Tests: `test/helpers/app.ts` (one throwaway database per file from `TEST_DATABASE_URL`, skip locally and fail in CI when unset), `scripts/test-db.sh` (start a local `postgres:18.7` on a spare loopback port and print the URL), `test/migrations.test.ts`, `test/storage.test.ts`, `test/health.test.ts`. Add the pod-restart checks to `scripts/smoke.sh`.
 
 ---
 
@@ -181,15 +196,16 @@ The HTML Policy as a pure module and `POST /api/check` on top of it.
 - [ ] `curl <url> | cmp - e2e/fixtures/plan.html` exits 0
 - [ ] `/raw`, `/v/1/raw`, the trailing-slash redirect, the `X-Postplan-*` headers and both CSP forms are asserted
 - [ ] Identical content keeps Version 1; changed content makes Version 2 and Version 1 stays addressable
+- [ ] Two changed uploads at once become Versions 2 and 3, with no server error
 - [ ] A failing page returns 422 and stores nothing; unknown and foreign Drafts return 404
 
 ### Tasks
 
 - [ ] 5.1 `src/domain/public-url.ts`: build `publicUrl`, `rawUrl` and the version URL from `POSTPLAN_PUBLIC_BASE_URL`, non-wildcard form. Unit tests.
-- [ ] 5.2 `src/domain/uploads.ts`: the upload transaction (find or create Draft, compare hashes, next Version number, put object, insert Version and upload event, set Current Version). Put the object before the commit.
+- [ ] 5.2 `src/domain/uploads.ts`: the upload transaction (find or create Draft, lock its row with `FOR UPDATE`, compare hashes, next Version number, put object, insert Version and upload event, set Current Version). Put the object before the commit.
 - [ ] 5.3 `src/http/api.ts`: `upload` endpoint returning upstream's Receipt; 422 with Issues.
 - [ ] 5.4 `src/http/serve.ts`: catch-all on the plain router, registered after the API; Draft lookup, Version pinning, redirect, headers, CSP.
-- [ ] 5.5 `test/uploads.test.ts`, `test/serve.test.ts`: the cases in the issue.
+- [ ] 5.5 `test/uploads.test.ts`, `test/serve.test.ts`: the cases in the issue, including two changed uploads to one Draft at the same time.
 - [ ] 5.6 `e2e/run.mjs`: upload, byte comparison, identical re-upload, changed re-upload.
 
 ---
@@ -312,6 +328,8 @@ A catalog row in the `platform` repo and a port row in the template. Both are pu
 
 - **Memory.** About 4 GB of 15 GB was free with four kind clusters running. Stop an idle cluster before Phase 2 if pods stay `Pending` or get OOM-killed.
 - **Effect v4 names.** Only the export paths were verified. Each phase checks the APIs it uses against `node_modules/effect`.
-- **Garage bootstrap.** The init Job must be idempotent; a second `infra:up` is part of Phase 2's criteria.
+- **Garage bootstrap.** The single-node flags were confirmed in the v2.6.0 binary's help, not run. A second `infra:up` is part of Phase 2's criteria.
+- **Postgres 18 data directory.** From memory, not checked: the 18 image moved its data directory under `/var/lib/postgresql`. Read the image docs before mounting the volume.
+- **Orphaned objects.** A put that succeeds before a failed commit leaves an unreferenced object. It is harmless here and cleanup is left to bigplan.
 - **Real Postplan credentials.** The upstream CLI writes to `~/.postplan`. Every CLI call in tests and e2e sets a temporary `HOME`.
 - **Upstream is the spec.** Where this plan and `.upstream/package/src/` disagree, upstream wins for anything the CLI can observe.

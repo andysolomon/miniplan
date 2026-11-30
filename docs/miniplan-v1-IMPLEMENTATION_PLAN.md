@@ -17,6 +17,7 @@ The repo holds one empty initial commit. There is no code. The sources to build 
 - `postplan@0.0.6` on npm: the full MIT-licensed server and CLI source, used as the behavioural spec.
 - `andysolomon/kind-app-template`: the Alchemy kind stack to copy (stateless server, no database).
 - The `platform` repo: the app catalog where miniplan gets a row.
+- `immanuel-peter/postplan`: an independent MIT service on Fastify, Postgres and Garage. A second reference for infra and testing patterns, never for the protocol.
 
 ## 3. Capability map
 
@@ -37,7 +38,7 @@ The repo holds one empty initial commit. There is no code. The sources to build 
 ### Phase 1 - Walking skeleton (#2)
 
 - **Goal:** one command brings up an Effect v4 server in its own cluster.
-- **Deliverables:** pnpm workspace, `apps/server`, `infra/`, `Dockerfile`, `scripts/`, `NOTICE.md`, CI workflow.
+- **Deliverables:** pnpm workspace, `apps/server`, `infra/`, `Dockerfile`, `scripts/`, `NOTICE.md`, `AGENTS.md`, CI workflow with a Postgres service container.
 - **Dependencies:** none.
 - **Risks:** Effect v4 server API names differ from this plan; the port is taken.
 - **Acceptance:** `pnpm infra:up` then `curl http://127.0.0.1:4210/healthz` prints `{"ok":true}`; CI green.
@@ -45,10 +46,10 @@ The repo holds one empty initial commit. There is no code. The sources to build 
 ### Phase 2 - Postgres and Garage, with persistence (#3)
 
 - **Goal:** state lives in the cluster and survives pod restarts.
-- **Deliverables:** `infra/postgres.ts`, `infra/garage.ts`, the init Job, `scripts/gen-env.mjs`, the first migration, `DraftStorage`.
+- **Deliverables:** `infra/postgres.ts`, `infra/garage.ts` (self-bootstrapping, no init Job), `scripts/gen-env.mjs`, `scripts/test-db.sh`, the first migration, `DraftStorage`, `/livez`.
 - **Dependencies:** Phase 1.
-- **Risks:** memory on the host; Garage bootstrap not idempotent.
-- **Acceptance:** seven tables exist; a marker row and object survive deleting both pods; a second `infra:up` succeeds.
+- **Risks:** memory on the host; Garage's single-node flags confirmed in help output only; the Postgres 18 data directory.
+- **Acceptance:** seven tables exist; a marker row and object survive deleting both pods; deleting `postgres-0` does not restart the server pod; a second `infra:up` changes nothing.
 
 ### Phase 3 - API Key auth (#4)
 
@@ -71,8 +72,8 @@ The repo holds one empty initial commit. There is no code. The sources to build 
 - **Goal:** a page goes up and comes back byte for byte.
 - **Deliverables:** the upload transaction, the Receipt, the serving route with CSP and headers.
 - **Dependencies:** Phase 4.
-- **Risks:** an object written without its row, or the reverse.
-- **Acceptance:** `curl <url> | cmp - fixture` exits 0; identical re-upload keeps Version 1; changed re-upload makes Version 2.
+- **Risks:** an object written without its row, or the reverse; two uploads racing for one Version number.
+- **Acceptance:** `curl <url> | cmp - fixture` exits 0; identical re-upload keeps Version 1; changed re-upload makes Version 2; two changed uploads at once become Versions 2 and 3.
 
 ### Phase 6 - Multi-page Drafts (#7)
 
@@ -113,6 +114,7 @@ The repo holds one empty initial commit. There is no code. The sources to build 
 - Cloudflare tunnel and Tailscale exposure.
 - External Secrets from Infisical.
 - Backups: `infra:down` deletes every Draft.
+- Cleanup of orphaned objects, and migrations as a separate deploy step.
 - A miniplan CLI.
 
 ## 6. Immediate next steps
