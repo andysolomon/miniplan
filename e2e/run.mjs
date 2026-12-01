@@ -411,6 +411,7 @@ const steps = [
     const served = await fetch(state.scripted.url, { signal: AbortSignal.timeout(30_000) })
     expect(served.status === 404, `the deleted Draft answered ${served.status}`)
     const result = await postplan(["list", "--json"])
+    expect(result.code === 0, "list --json did not exit 0", output(result))
     const ids = JSON.parse(result.stdout).map((draft) => draft.draftId)
     expect(!ids.includes(id), `${id} is still listed`, ids.join(" "))
   }]
