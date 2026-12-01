@@ -29,7 +29,7 @@ pnpm test
 pnpm build
 
 pnpm infra:plan   # what would change
-pnpm infra:up     # fill .env (env:gen), then create or update the kind cluster "miniplan"
+pnpm infra:up     # fill .env (env:gen), create or update the kind cluster "miniplan", wait for /readyz
 pnpm infra:down   # delete the cluster and every Draft in it
 pnpm url          # print the address
 pnpm smoke        # /livez, /healthz, /readyz
@@ -63,7 +63,7 @@ Postgres and Garage run as StatefulSets on volumes that survive pod restarts, no
 ```
 apps/server   Effect v4 HTTP server: db/ (client, migrations), storage/ (DraftStorage), http/
 infra         Alchemy stack: cluster, namespace, secrets, postgres, garage, workload, exposure. Knobs in app.config.ts.
-scripts       preflight, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper
+scripts       preflight, wait-ready, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper
 docs          ADRs, the milestone plan and the progress checklist
 plans         the task-level plan
 ```

@@ -10,7 +10,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck disable=SC1091
 source "$root/scripts/app.env"
 
-for tool in docker kind kubectl; do
+for tool in docker kind kubectl curl; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "preflight: ${tool} is not installed" >&2
     exit 1
