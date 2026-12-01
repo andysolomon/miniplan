@@ -299,10 +299,10 @@ The full end-to-end suite, the persistence check, clean failures for deferred fe
 
 ### Acceptance criteria
 
-- [ ] From a fresh clone: `pnpm install && pnpm typecheck && pnpm test && pnpm infra:up && pnpm e2e` all exit 0
-- [ ] Drafts are byte-identical after the server, `postgres-0` and `garage-0` pods are deleted and return
-- [ ] The web routes return 503; `--slug` is refused with upstream's message
-- [ ] The README is complete and every command in it was run
+- [x] From a fresh clone: `pnpm install && pnpm typecheck && pnpm test && pnpm infra:up && pnpm e2e` all exit 0
+- [x] Drafts are byte-identical after the server, `postgres-0` and `garage-0` pods are deleted and return
+- [x] The web routes return 503; `--slug` is refused with upstream's message
+- [x] The README is complete and every command in it was run
 
 ### Tasks
 
@@ -310,7 +310,14 @@ The full end-to-end suite, the persistence check, clean failures for deferred fe
 - [x] 8.2 `src/http/api.ts`: refuse a Slug with upstream's `slugRequestProblem` status and message.
 - [x] 8.3 `e2e/run.mjs`: the deferred-feature steps and the persistence step.
 - [x] 8.4 `README.md`: prerequisites, commands, ports, CLI setup, deferred features, cloud counterparts.
-- [ ] 8.5 Run the gate from a fresh clone and record the output in the pull request.
+- [x] 8.5 Run the gate from a fresh clone and record the output in the pull request.
+
+### Found while building
+
+- `postplan auth login` never requests `/cli/auth`. It prints the URL and waits for a pasted key, so the e2e step checks two things: the CLI exits 1 with "No key entered. Nothing saved." when its input is closed, and the URL it printed answers 503.
+- Alchemy returns once the objects are applied. On a new cluster the pods are still pulling images, so `pnpm e2e` straight after `pnpm infra:up` could not reach the server. `infra:up` now ends with `scripts/wait-ready.sh`, which waits for the rollout and for `/readyz`.
+- `POST /auth/sign-out` is not behind upstream's `requireConfigured`, so it answers 302 and clears the cookie instead of 503.
+- `upload` writes a mapping file under `~/.postplan/drafts/`, keyed by API URL and path. It never changes credentials. The README says so and suggests a temporary `HOME`.
 
 ---
 
