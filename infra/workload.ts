@@ -2,6 +2,8 @@ import * as Kubernetes from '@alchemy.run/kubernetes'
 import type { LocalCluster } from '@alchemy.run/kubernetes'
 import * as Effect from 'effect/Effect'
 import type { AppConfig } from './app.config.ts'
+import type { Namespace } from './namespace.ts'
+import type { Garage } from './garage.ts'
 import type { ResolvedSecrets } from './secrets.ts'
 
 const APP_UID = 1000
@@ -31,15 +33,16 @@ export interface Workload {
  */
 export const provideWorkload = (
   cluster: LocalCluster,
-  namespace: string,
+  namespace: Namespace,
   config: AppConfig,
   secrets: ResolvedSecrets,
+  garage: Garage,
 ) =>
   Effect.gen(function* () {
     const image = yield* Kubernetes.Deployment('Image', {
       cluster,
       name: `${config.name}-image`,
-      namespace,
+      namespace: namespace.ref,
       context: '..',
       port: config.appPort,
       replicas: 0,
@@ -60,7 +63,7 @@ export const provideWorkload = (
       manifest: {
         apiVersion: 'apps/v1',
         kind: 'Deployment',
-        metadata: { name: config.name, namespace, labels },
+        metadata: { name: config.name, namespace: namespace.ref, labels },
         spec: {
           replicas: config.replicas,
           strategy: rollout(config),
@@ -78,10 +81,9 @@ export const provideWorkload = (
                   image: image.imageUri,
                   imagePullPolicy: 'IfNotPresent',
                   ports: [{ name: 'http', containerPort: config.appPort }],
-                  env: containerEnv(config),
-                  ...(secrets.appSecretName === undefined
-                    ? {}
-                    : { envFrom: [{ secretRef: { name: secrets.appSecretName } }] }),
+                  // Plain settings only. Credentials come from the Secret.
+                  env: containerEnv(config, garage),
+                  envFrom: [{ secretRef: { name: secrets.appSecretName } }],
                   resources: config.resources,
                   securityContext: {
                     allowPrivilegeEscalation: false,
@@ -130,10 +132,13 @@ function rollout(config: AppConfig): Record<string, unknown> {
   return { type: 'RollingUpdate', rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
 }
 
-function containerEnv(config: AppConfig): Array<{ name: string; value: string }> {
+function containerEnv(config: AppConfig, garage: Garage): Array<{ name: string; value: string }> {
   const values = new Map<string, string>([
     ['HOST', '0.0.0.0'],
     ['PORT', String(config.appPort)],
+    ['AWS_ENDPOINT_URL', garage.endpoint],
+    ['AWS_S3_BUCKET_NAME', garage.bucket],
+    ['AWS_DEFAULT_REGION', garage.region],
     ...Object.entries(config.env),
   ])
   return [...values].map(([name, value]) => ({ name, value }))

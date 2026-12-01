@@ -9,6 +9,9 @@
  * The server holds no state of its own, so this can become a rolling update
  * later; it stays simple while the machine is short on memory.
  *
+ * `postgres` and `garage` size the two stores. Memory requests stay small
+ * because the machine is short on memory; limits leave headroom for bursts.
+ *
  * `publish`:
  *   "none"  — loopback only, http://127.0.0.1:<hostPort>
  *   "quick" — Cloudflare quick tunnel (new hostname whenever the tunnel pod starts)
@@ -29,11 +32,29 @@ export interface AppConfig {
   readonly strategy: RolloutStrategy
   readonly publish: PublishMode
   readonly env: Readonly<Record<string, string>>
+  /** Extra `.env` keys copied into the server's Secret. Credentials are added by secrets.ts. */
   readonly secretKeys: readonly string[]
-  readonly resources: {
-    readonly requests: { readonly cpu: string; readonly memory: string }
-    readonly limits: { readonly memory: string }
+  readonly resources: Resources
+  readonly postgres: {
+    readonly image: string
+    readonly user: string
+    readonly database: string
+    readonly storage: string
+    readonly resources: Resources
   }
+  readonly garage: {
+    readonly image: string
+    readonly bucket: string
+    /** Garage's `s3_region`. Signatures must use the same region. */
+    readonly region: string
+    readonly storage: string
+    readonly resources: Resources
+  }
+}
+
+export interface Resources {
+  readonly requests: { readonly cpu: string; readonly memory: string }
+  readonly limits: { readonly memory: string }
 }
 
 export const appConfig = {
@@ -51,6 +72,26 @@ export const appConfig = {
   resources: {
     requests: { cpu: '50m', memory: '64Mi' },
     limits: { memory: '256Mi' },
+  },
+  postgres: {
+    image: 'postgres:18.7',
+    user: 'miniplan',
+    database: 'miniplan',
+    storage: '1Gi',
+    resources: {
+      requests: { cpu: '50m', memory: '128Mi' },
+      limits: { memory: '384Mi' },
+    },
+  },
+  garage: {
+    image: 'dxflrs/garage:v2.6.0',
+    bucket: 'drafts',
+    region: 'garage',
+    storage: '1Gi',
+    resources: {
+      requests: { cpu: '20m', memory: '64Mi' },
+      limits: { memory: '256Mi' },
+    },
   },
 } satisfies AppConfig
 

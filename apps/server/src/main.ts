@@ -3,10 +3,15 @@ import * as Layer from "effect/Layer"
 import { HttpRouter } from "effect/http"
 import { createServer } from "node:http"
 import { serverOptions } from "./config.ts"
+import { DatabaseLive } from "./db/client.ts"
+import { MigrateOnStart } from "./db/migrations.ts"
 import { AppRoutes } from "./http/app.ts"
+import { DraftStorage } from "./storage/DraftStorage.ts"
 
 const ServerLive = HttpRouter.serve(AppRoutes).pipe(
-  Layer.provide(NodeHttpServer.layerConfig(createServer, serverOptions))
+  Layer.merge(MigrateOnStart),
+  Layer.provide(NodeHttpServer.layerConfig(createServer, serverOptions)),
+  Layer.provide([DatabaseLive, DraftStorage.layerS3])
 )
 
 // `runMain` interrupts the launched layer on SIGTERM and SIGINT. Closing the
