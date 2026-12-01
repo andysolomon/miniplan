@@ -10,9 +10,9 @@ schedule, and the publishing process before and after.
 
 Update the page whenever a slice merges or a story changes state.
 
-1. Edit the data at the top of `gen.py`: `AS_OF`, the `STORIES` states, and `GANTT_KIND`
-   (which bar is built, which is next). Then update the kanban columns in `kanban()`,
-   the headline and the notes in `main()`.
+1. Edit the data at the top of `gen.py`: `AS_OF`, the `STORIES` states, `GANTT_KIND`
+   (which bar is built, which is next), and `WAVES` and `WAVE_NOTE` when a wave changes.
+   Then update the kanban columns in `kanban()`, the headline and the notes in `main()`.
 2. Rebuild. The generator reads the page template from the `arc-html-response` skill:
 
    ```sh

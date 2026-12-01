@@ -33,6 +33,10 @@ STORIES = [
 # start day and length of each Gantt bar, by story id
 GANTT = {1: (0, 2), 2: (2, 4), 3: (6, 2), 4: (8, 4), 5: (12, 4), 6: (16, 2), 7: (16, 2), 8: (18, 2), 9: (2, 1)}
 GANTT_KIND = {1: "done", 2: "key", 9: "wait"}
+# wave number -> story ids. A wave starts when every pull request of the wave before it is merged.
+WAVES = {1: [1], 2: [2, 9], 3: [3], 4: [4], 5: [5], 6: [6, 7], 7: [8]}
+WAVE_NOTE = {1: "IN REVIEW", 2: "NEXT"}
+WAVE_OF = {sid: wave for wave, ids in WAVES.items() for sid in ids}
 
 
 def esc(s):
@@ -102,26 +106,42 @@ def kanban():
 
 # ---------------------------------------------------------------- gantt
 def gantt():
-    x0, pitch, row = 196, 24, 32
+    x0, pitch, row, head, gap = 196, 24, 32, 20, 4
     top = 32
+    by_id = {st[0]: st for st in STORIES}
+    body, y = [], top
+    for wave, ids in WAVES.items():
+        zone_h = head + len(ids) * row
+        body.append(f'<rect class="gt-zone" x="0" y="{y}" width="680" height="{zone_h}" rx="4"/>')
+        note = WAVE_NOTE.get(wave)
+        label = f"WAVE {wave}" + (f" · {note}" if note else "")
+        body.append(f'<text class="lab" x="8" y="{y + 14}">{label}</text>')
+        for i, sid in enumerate(ids):
+            ry = y + head + i * row
+            _, issue, title, short, size, est, state, adds, waits = by_id[sid]
+            start_day, length = GANTT[sid]
+            kind = GANTT_KIND.get(sid, "")
+            body.append(f'<text class="name" x="8" y="{ry + 19}">{sid} · {esc(short)}</text>')
+            bx, bw = x0 + start_day * pitch, length * pitch
+            body.append(f'<rect class="gt-bar {kind}" x="{bx}" y="{ry + 4}" width="{bw}" height="20" rx="4"/>')
+            body.append(f'<text class="gt-val" x="{bx + bw / 2:g}" y="{ry + 18}" text-anchor="middle">{length}d</text>')
+        y += zone_h + gap
+    bottom = y - gap
     out = []
+    # zones first, then the grid over them, then the rows
+    zones = [b for b in body if 'class="gt-zone"' in b]
+    rest = [b for b in body if 'class="gt-zone"' not in b]
+    out += zones
     for d in range(0, 21, 4):
         x = x0 + d * pitch
-        out.append(f'<line class="gt-grid" x1="{x}" y1="28" x2="{x}" y2="{top + 9 * row}"/>')
+        out.append(f'<line class="gt-grid" x1="{x}" y1="28" x2="{x}" y2="{bottom}"/>')
         anchor = "end" if d == 20 else "middle"
         out.append(f'<text class="lab" x="{x}" y="18" text-anchor="{anchor}">{"DAY " if d == 0 else ""}{d}</text>')
-    out.append(f'<line class="rule" x1="0" y1="28" x2="680" y2="28"/>')
-    for i, (sid, issue, title, short, size, est, state, adds, waits) in enumerate(STORIES):
-        y = top + i * row
-        start, length = GANTT[sid]
-        kind = GANTT_KIND.get(sid, "")
-        out.append(f'<text class="name" x="0" y="{y + 21}">{sid} · {esc(short)}</text>')
-        bx, bw = x0 + start * pitch, length * pitch
-        out.append(f'<rect class="gt-bar {kind}" x="{bx}" y="{y + 6}" width="{bw}" height="20" rx="4"/>')
-        out.append(f'<text class="gt-val" x="{bx + bw / 2:g}" y="{y + 20}" text-anchor="middle">{length}d</text>')
+    out.append('<line class="rule" x1="0" y1="28" x2="680" y2="28"/>')
+    out += rest
     nowx = x0 + 2 * pitch
-    out.append(f'<line class="gt-now" x1="{nowx}" y1="28" x2="{nowx}" y2="{top + 9 * row}"/>')
-    ly = top + 9 * row + 12
+    out.append(f'<line class="gt-now" x1="{nowx}" y1="28" x2="{nowx}" y2="{bottom}"/>')
+    ly = bottom + 12
     out.append(f'<line class="rule" x1="0" y1="{ly}" x2="680" y2="{ly}"/>')
     ty = ly + 20
     out.append(f'<rect class="gt-bar done" x="0" y="{ty - 10}" width="16" height="12" rx="2"/><text class="legend" x="22" y="{ty}">BUILT</text>')
@@ -132,8 +152,8 @@ def gantt():
     vb = ty + 12
     return f'''<div class="dd-wrap">
       <svg class="dd" viewBox="0 0 680 {vb}" role="img" aria-labelledby="gt-title gt-desc">
-        <title id="gt-title">Estimated order of the nine slices, in working days</title>
-        <desc id="gt-desc">Slice 1 takes days 0 to 2 and is built. Slice 2 follows for four days and is next. Slices 3, 4 and 5 follow in a line. Slices 6 and 7 run side by side, then slice 8 closes at day 20. Slice 9 is one day and can run any time after slice 1.</desc>
+        <title id="gt-title">The nine stories in seven waves, in estimated working days</title>
+        <desc id="gt-desc">Wave 1 is story 1, days 0 to 2, built and in review. Wave 2 is story 2 for four days and story 9 for one day, side by side; it is next. Waves 3, 4 and 5 hold stories 3, 4 and 5, one after another. Wave 6 holds stories 6 and 7 side by side. Wave 7 is story 8 and ends at day 20.</desc>
         {"".join(out)}
       </svg>
     </div>'''
@@ -258,12 +278,13 @@ def table():
     for sid, issue, title, short, size, est, state, adds, waits in STORIES:
         rows.append(
             f'<tr><td><a href="{REPO}/issues/{issue}" target="_blank" rel="noopener noreferrer">W-00000{sid}</a> {esc(title)}</td>'
+            f'<td data-label="wave">{WAVE_OF[sid]}</td>'
             f'<td data-label="state">{esc(state)}</td>'
             f'<td data-label="adds">{esc(adds)}</td>'
             f'<td data-label="waits on">{esc(waits)}</td>'
             f'<td data-label="size">{size}, {est}d</td></tr>')
     return ('<div class="wide"><table class="stack-sm">'
-            '<tr><th>story</th><th>state</th><th>adds</th><th>waits on</th><th>size</th></tr>'
+            '<tr><th>story</th><th>wave</th><th>state</th><th>adds</th><th>waits on</th><th>size</th></tr>'
             + "".join(rows) + '</table></div>')
 
 
@@ -292,6 +313,7 @@ CSS = """
 .dd .kb-col{fill:color-mix(in srgb,var(--fg) 3%,transparent)}
 .dd .kb-chip{fill:none;stroke:var(--dim);stroke-width:1}
 /* gantt: bars by state, day gridlines, the built-up-to-here line */
+.dd .gt-zone{fill:color-mix(in srgb,var(--fg) 3%,transparent);stroke:var(--line);stroke-width:1}
 .dd .gt-grid{stroke:var(--line);stroke-width:1}
 .dd .gt-bar{fill:color-mix(in srgb,var(--fg) 6%,transparent);stroke:var(--dim);stroke-width:1}
 .dd .gt-bar.done{fill:color-mix(in srgb,var(--fg) 22%,transparent);stroke:var(--fg)}
@@ -321,7 +343,8 @@ def main():
     body = f"""<main>
   <!-- figure-plan
   claim: one slice is built and in review, two can start when it merges, six wait | considered: dd:kanban, dd:schedule-network, dd:unit-grid, kit:stats | pick: dd:kanban | hero
-  claim: the slices run in a fixed order and about 18 working days remain | considered: dd:gantt, dd:schedule-network, dd:timeline, dd:story-map | pick: dd:gantt
+  claim: the nine stories run in seven waves and about 18 working days remain | considered: dd:gantt, dd:schedule-network, dd:timeline, dd:story-map | pick: dd:gantt
+  claim: the rules of a wave | pick: none (a list of rules with no shape)
   claim: today a Draft is published through hosted Postplan | considered: dd:swimlane, dd:process, dd:sequence, dd:service-blueprint | pick: dd:swimlane
   claim: after v1 the same steps land in our own cluster | considered: dd:swimlane, dd:architecture-delta, dd:process, dd:sequence | pick: dd:swimlane
   claim: what done means | pick: none (a list of commands with no shape)
@@ -339,10 +362,24 @@ def main():
   </section>
 
   <section>
-    <h2>The slices run in a line, and about 18 working days remain</h2>
-    <p class="sub">An estimate from the size labels, not a commitment: S is 1 day, M is 2, L is 4.</p>
+    <h2>Seven waves, one at a time, and about 18 working days remain</h2>
+    <p class="sub">Stories in the same wave are built side by side. Days are an estimate from the size labels, not a commitment: S is 1 day, M is 2, L is 4.</p>
     {gantt()}
-    <p class="note">Longest path: 2 + 4 + 2 + 4 + 4 + 2 + 2 = 20 days, with slices 6 and 7 side by side. Slice 1 is built, so 18 remain. Slice 1 itself was built in one day against its 2-day estimate. No calendar dates are set.</p>
+    <p class="note">Longest path: 2 + 4 + 2 + 4 + 4 + 2 + 2 = 20 days. Slice 1 is built, so 18 remain. One story after another would be 23 days, so waves save 3: only waves 2 and 6 hold two stories. Slice 1 itself was built in one day against its 2-day estimate. No calendar dates are set.</p>
+  </section>
+
+  <section>
+    <h2>A wave ships before the next one starts</h2>
+    <p class="sub">Each issue carries its wave as a label, <code>wave: 1</code> to <code>wave: 7</code>.</p>
+    <ul class="gate">
+      <li><b>One wave at a time</b><span>A wave starts only when every pull request of the wave before it is merged.</span></li>
+      <li><b>One story, one worktree</b><span>Each story in a wave gets its own branch, worktree and pull request. Nobody builds in the main checkout.</span></li>
+      <li><b>The parent ships</b><span>Workers edit and test inside their own worktree. The parent session reads each diff, runs the checks, commits and opens the pull request.</span></li>
+      <li><b>One cluster</b><span>The machine holds one miniplan cluster on one set of ports, so cluster and end-to-end checks run one story at a time, even inside a wave.</span></li>
+      <li><b>Wave 6 shares two files</b><span>Stories 6 and 7 both change <code>src/http/serve.ts</code> and <code>e2e/run.mjs</code>. Story 6 merges first and story 7 rebases onto it.</span></li>
+      <li><b>After each wave</b><span>This page is rebuilt and republished.</span></li>
+    </ul>
+    <p class="note">On {AS_OF} wave 1 is in review and no later wave has started.</p>
   </section>
 
   <section>

@@ -306,6 +306,31 @@ A catalog row in the `platform` repo and a port row in the template. Both are pu
 
 ---
 
+## Waves
+
+Stories are built a wave at a time. A wave starts only when every pull request of the wave before it is merged. Each issue carries its wave as a label, `wave: 1` to `wave: 7`.
+
+| Wave | Stories | Starts when | Notes |
+| --- | --- | --- | --- |
+| 1 | W-000001 (#2) | now | Built, in review as pull request 12. |
+| 2 | W-000002 (#3), W-000009 (#10) | #2 is merged | Independent: #10 only touches other repos and needs a person. |
+| 3 | W-000003 (#4) | #3 is merged | |
+| 4 | W-000004 (#5) | #4 is merged | |
+| 5 | W-000005 (#6) | #5 is merged | |
+| 6 | W-000006 (#7), W-000007 (#8) | #6 is merged | Both change `apps/server/src/http/serve.ts` and `e2e/run.mjs`. #7 merges first and #8 rebases onto it. |
+| 7 | W-000008 (#9) | #7 and #8 are merged | The exit gate. |
+
+Rules for a wave:
+
+- One story, one branch, one worktree, one pull request. Nobody builds in the main checkout.
+- Workers edit and test inside their own worktree. The parent session reads each diff, runs the checks, commits and opens the pull request.
+- The machine holds one miniplan cluster on one set of ports. Cluster and end-to-end checks run one story at a time, even inside a wave.
+- After each wave, rebuild and republish the status page by `docs/status/README.md`.
+
+By the size labels, one story after another is 23 working days and the waves' longest path is 20. Only waves 2 and 6 hold two stories.
+
+---
+
 ## Acceptance criteria mapping
 
 | PRD user story | Phase | How verified |
