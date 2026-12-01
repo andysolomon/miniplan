@@ -12,6 +12,8 @@ Read first: `GLOSSARY.md` (use these terms exactly), `docs/adr/` (three decision
 - **Pins are exact.** `effect` and the `@effect/*` packages stay at `4.1.7`, Alchemy at `2.0.0-beta.87`. Upgrades are their own change.
 - **Relative imports end in `.ts`.** Node runs the source directly in development; the build rewrites the extensions.
 - **Infra is Alchemy only.** No kind config file, no Helm, no YAML manifests. Add Kubernetes objects as `Kubernetes.Manifest` in `infra/`.
+- **Keep the status page current.** https://61xmf7ey4te0.postplan.dev is linked from every issue and shows the progress, the goal, the schedule and the process before and after. When a slice merges, rebuild and republish it by `docs/status/README.md`.
+- **Stage files by name.** `main` gained its `.gitignore` with slice 1; on a branch cut before that, `git add -A` sweeps in `node_modules`. Check `git status` before committing.
 - **One slice, one branch, one pull request.** Branch `feat/W-00000N-<slug>`, body `Closes #<issue>`. Every acceptance criterion in the issue has a `Verify:` line; run it and say what happened.
 
 ## Commands
