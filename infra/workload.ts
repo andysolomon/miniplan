@@ -152,6 +152,8 @@ function containerEnv(config: AppConfig, garage: Garage): Array<{ name: string; 
     ...(publicBaseUrl(config) === undefined
       ? []
       : [['POSTPLAN_PUBLIC_BASE_URL', publicBaseUrl(config)!] as const]),
+    // The key page has no sign-in, so it never goes behind a public tunnel.
+    ...(config.keyPage && config.publish === 'none' ? [['MINIPLAN_KEY_PAGE', 'open'] as const] : []),
     ...Object.entries(config.env),
   ])
   return [...values].map(([name, value]) => ({ name, value }))

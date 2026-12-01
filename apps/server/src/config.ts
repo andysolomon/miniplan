@@ -51,3 +51,14 @@ export type UploadLimits = Config.Success<typeof uploadLimits>
  * request came in on. A wildcard (`https://*.example.com`) is not supported.
  */
 export const publicBaseUrl = Config.String("POSTPLAN_PUBLIC_BASE_URL").pipe(Config.option)
+
+/**
+ * `open` switches on the "Connect your CLI" page at `/cli/auth`, which mints
+ * and revokes keys for the Bootstrap Account with no sign-in. Only for a
+ * deployment that everyone who can reach is trusted with, such as the local
+ * cluster. Anything else keeps upstream's 503.
+ */
+export const keyPage = Config.String("MINIPLAN_KEY_PAGE").pipe(
+  Config.withDefault("off"),
+  Config.map((value) => value.trim().toLowerCase() === "open")
+)

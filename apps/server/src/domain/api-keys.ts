@@ -114,3 +114,28 @@ export const revokeApiKey = Effect.fn("revokeApiKey")(function*(accountId: strin
   `
   return rows.length > 0
 })
+
+/** A live key as the key page lists it. Never the hash. */
+export interface ListedApiKey {
+  readonly id: string
+  readonly name: string
+  readonly created_at: Date
+  readonly last_used_at: Date | null
+}
+
+/**
+ * Upstream's `listAccountApiKeys`: the live keys of `accountId`, newest
+ * first. The Bootstrap Key is left out: it comes from `.env` and comes back
+ * on restart, so revoking it from a page would only surprise.
+ */
+export const listApiKeys = Effect.fn("listApiKeys")(function*(accountId: string) {
+  const sql = yield* SqlClient.SqlClient
+  return yield* sql<ListedApiKey>`
+    SELECT id, name, created_at, last_used_at
+    FROM api_keys
+    WHERE account_id = ${accountId}
+      AND revoked_at IS NULL
+      AND id <> ${bootstrapApiKeyId}
+    ORDER BY created_at DESC
+  `
+})

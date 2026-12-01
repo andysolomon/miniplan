@@ -89,7 +89,9 @@ The address is reachable from your tailnet only. `tailscale serve --https=8477 o
 
 The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.
 
-The Bootstrap Key is in `.env`. Use it to mint a key of your own:
+Get a key from the "Connect your CLI" page at http://127.0.0.1:4210/cli/auth: press "Generate a new API key" and copy it. Revoke keys on the same page. The page has no sign-in and acts as the Bootstrap Account, so anyone who can reach it can make a key. It is switched on with `keyPage: true` in `infra/app.config.ts`, and only while `publish` is `"none"`: then it is reachable on loopback, and on your tailnet if you set up `tailscale serve` as below. It answers only on loopback and the `POSTPLAN_PUBLIC_BASE_URL` host, and refuses cross-site requests.
+
+Or mint one with the Bootstrap Key from `.env`:
 
 ```sh
 BOOTSTRAP=$(sed -n 's/^POSTPLAN_BOOTSTRAP_API_KEY=//p' .env)
@@ -119,7 +121,7 @@ The Receipt's URL looks like `http://127.0.0.1:4210/d/<draft-id>` and only opens
 
 These fail the way upstream fails when the feature is switched off, so the CLI reports them cleanly:
 
-- **Web sign-in, the dashboard and `postplan auth login`.** `/auth/sign-in`, `/auth/callback`, `/dashboard` and `/cli/auth` answer 503 with "Web sign-in is not configured on this deployment", as upstream does without `POSTPLAN_SESSION_SECRET`. `auth login` prints the `/cli/auth` URL, and with no key pasted it exits with "No key entered. Nothing saved."
+- **Web sign-in and the dashboard.** `/auth/sign-in`, `/auth/callback` and `/dashboard` answer 503 with "Web sign-in is not configured on this deployment", as upstream does without `POSTPLAN_SESSION_SECRET`. `/cli/auth` does too, unless `MINIPLAN_KEY_PAGE=open` switches on the key page, as the local cluster does.
 - **Slugs and wildcard draft subdomains.** `upload --slug` is refused with 403 and "Custom URLs are not enabled for this account. Upload without --slug." Drafts are served by path, at `/d/<draft-id>`.
 - **Flags and rate limits.** Accounts report the Flags in their row, which is none unless you set them in Postgres. Nothing is rate limited.
 - **Public exposure.** The server listens on loopback only; `tailscale serve` (above) reaches it from your own tailnet. `infra/app.config.ts` has a `publish` knob for a Cloudflare tunnel; it stays `"none"`.
