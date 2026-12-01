@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Runs a command with access to the Docker socket.
-#
-# Group membership is fixed at login, so a shell that started before its user
-# joined the `docker` group can't reach the socket even though the account can.
-# In that case the command is re-run under `newgrp docker`.
 set -euo pipefail
 
 if docker info >/dev/null 2>&1; then

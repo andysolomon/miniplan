@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Fetches the Postplan source that miniplan follows into .upstream/ (gitignored).
-#
-# The npm tarball holds the MIT-licensed server and CLI. It is the behavioural
-# spec (docs/adr/0001): read .upstream/package/src before porting a feature.
 set -euo pipefail
 
 version=0.0.6

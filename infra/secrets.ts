@@ -9,33 +9,13 @@ import type { AppConfig } from './app.config.ts'
 import type { Namespace } from './namespace.ts'
 import { postgresHost } from './postgres.ts'
 
-/**
- * Secret names as resource outputs, so a pod that mounts one is applied only
- * after the Secret exists.
- */
 export interface ResolvedSecrets {
-  /** `DATABASE_URL`, the S3 key pair, the Bootstrap Key and any opted-in `secretKeys`, for the server. */
   readonly appSecretName: Input<string>
-  /** `POSTGRES_PASSWORD`, for the Postgres pod. */
   readonly postgresSecretName: Input<string>
-  /** The RPC secret and the default key pair, for the Garage pod. */
   readonly garageSecretName: Input<string>
-  /** Set only for `publish: "named"`. */
   readonly tunnelSecretName: Input<string> | undefined
 }
 
-/**
- * Credentials come from the gitignored `.env` (written by
- * `scripts/gen-env.mjs`) and reach pods only through these Secrets, mounted
- * with `envFrom`. Values are `Redacted`: the applier unwraps them on the wire,
- * and state, logs and errors keep the placeholder.
- *
- * Each workload gets its own Secret holding only what it needs. The server's
- * `DATABASE_URL` is built here from the Postgres password and Service name.
- *
- * A named tunnel reads `CLOUDFLARE_TUNNEL_TOKEN` into its own Secret, which
- * is not mounted into the app.
- */
 export const provideSecrets = (
   cluster: LocalCluster,
   namespace: Namespace,
@@ -98,7 +78,6 @@ export const provideSecrets = (
     return { ...names, tunnelSecretName: tunnelSecret.name } satisfies ResolvedSecrets
   })
 
-/** A key the stack cannot run without. The error names the key, never the value. */
 const required = (key: string) =>
   Config.Redacted(key).pipe(
     Config.option,

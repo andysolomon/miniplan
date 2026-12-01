@@ -3,22 +3,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/**
- * Builds the miniplan status page: the stories that can run side by side, a
- * Gantt chart, and a table, from the sub-issues of the PRD.
- *
- *   node scripts/status-page/build.mts [out.html]
- *
- * GitHub is the source for each story's title, size label, "blocked by"
- * links and state. plan.json adds only the phase and the short label. The
- * token comes from GITHUB_TOKEN, or from `gh auth token` when that is unset.
- * The status-page workflow runs this after a pull request merges and uploads
- * the page to the Postplan draft named in plan.json.
- *
- * Ported from arc-chalk's scripts/redesign-schedule/build.ts. Node 24 runs
- * this file as it is; it uses only type syntax that can be erased.
- */
-
 interface Plan {
   repo: { owner: string; name: string };
   spec: number;
@@ -61,7 +45,6 @@ const out = path.resolve(
   process.argv[2] ?? path.join(root, "dist/status-page/index.html"),
 );
 
-/** Midpoints of the size labels' day ranges. */
 const DAYS: Record<string, number> = { S: 1, M: 2, L: 4, XL: 6 };
 const UNPLACED = 99;
 
@@ -147,7 +130,6 @@ const unordered: Story[] = nodes.map((node) => {
   };
 });
 
-// Blockers before the stories they block.
 const byIssue = new Map(unordered.map((story) => [story.issue, story]));
 const stories: Story[] = [];
 const visiting = new Set<number>();
@@ -169,7 +151,6 @@ const get = (issue: number): Story => byIssue.get(issue)!;
 const num = (story: Story): string =>
   story.id.replace(/^W-0*/, "").padStart(2, "0");
 
-// Each story starts as soon as its blockers finish.
 const start = new Map<number, number>();
 const end = new Map<number, number>();
 for (const story of stories) {
@@ -178,7 +159,6 @@ for (const story of stories) {
   end.set(story.issue, s + story.days);
 }
 
-// Work left on the longest chain, counting a built story as done.
 const left = new Map<number, number>();
 for (const story of stories) {
   const own = story.status === "built" ? 0 : story.days;
@@ -200,8 +180,6 @@ const chain = chainTo(last.issue);
 const daysLeft = left.get(last.issue)!;
 const focal = chain.find((issue) => get(issue).status !== "built");
 
-// Waves: a story's wave is one more than the latest wave among its unbuilt
-// blockers. Wave 1 is every story whose blockers are all built.
 const wave = new Map<number, number>();
 for (const story of stories) {
   if (story.status === "built") continue;
@@ -216,7 +194,6 @@ for (const story of stories) {
   if (w !== undefined) (waves[w - 1] ??= []).push(story);
 }
 
-// ---------- markup ----------
 const esc = (text: string): string =>
   text
     .replace(/&/g, "&amp;")
@@ -263,7 +240,6 @@ const X0 = 220;
 const PX = 18;
 const ROW = 40;
 const PHASE_ROW = 24;
-// At least 24 days wide, so a tag beside the last bar still fits in 680.
 const axisDays = Math.max(24, Math.ceil(Math.max(...end.values()) / 4) * 4);
 const px = Math.min(PX, Math.floor((672 - X0) / axisDays));
 
@@ -380,7 +356,6 @@ const allPhases = [
     .sort((a, b) => a - b),
   UNPLACED,
 ];
-// A story in review is "ready" by its blockers, but nobody can start it.
 const startable = (waves[0] ?? []).filter(
   (story) => story.status === "todo",
 ).length;

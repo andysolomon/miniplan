@@ -7,11 +7,6 @@ import { bootstrapApiKey } from "../config.ts"
 import { ensureBootstrapApiKey } from "../domain/api-keys.ts"
 import { runMigrations } from "./migrations.ts"
 
-/**
- * What every start does to the database: apply pending migrations, then
- * insert the Bootstrap Key when `POSTPLAN_BOOTSTRAP_API_KEY` is set. Both
- * steps are idempotent, so running it again changes nothing.
- */
 export const prepareDatabase = Effect.gen(function*() {
   const applied = yield* runMigrations
   yield* Effect.logInfo(
@@ -28,11 +23,6 @@ export const prepareDatabase = Effect.gen(function*() {
   }
 })
 
-/**
- * Runs `prepareDatabase` in the background once the server is up, retrying
- * every two seconds until Postgres answers. The server keeps answering
- * `/livez` meanwhile, and `/readyz` stays 503 until the newest migration is in.
- */
 export const PrepareOnStart = Layer.effectDiscard(
   prepareDatabase.pipe(
     Effect.tapError((error) => Effect.logWarning("database preparation failed, retrying", error)),

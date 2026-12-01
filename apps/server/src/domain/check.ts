@@ -5,10 +5,6 @@ import type { AuthenticatedKey } from "./api-keys.ts"
 import type { UploadCapabilities } from "./capabilities.ts"
 import { normalizeSlug, type SlugStatus, slugStatus } from "./slug.ts"
 
-/**
- * What scripted Drafts cannot do, reported by Check so agents can plan around
- * the sandbox before they build a page. Upstream's `SANDBOX_LIMITS`.
- */
 export const SANDBOX_LIMITS = [
   "script src (external scripts)",
   "fetch, XHR, WebSocket, and EventSource",
@@ -20,7 +16,6 @@ export const SANDBOX_LIMITS = [
   "meta refresh"
 ]
 
-/** The body of `POST /api/check`, as upstream builds it in `handleCheck`. */
 export interface CheckReport {
   ok: boolean
   readonly account: { readonly id: string; readonly name: string; readonly apiKeyName: string }
@@ -46,7 +41,6 @@ export interface CheckReport {
   slug?: SlugStatus
 }
 
-/** An Upload body carries one document (`html`) or a folder of Pages (`files`). */
 export const requestPages = (body: Record<string, unknown>): Array<PageInput> => {
   if (Array.isArray(body.files)) {
     return body.files.map((file: unknown) => {
@@ -57,10 +51,6 @@ export const requestPages = (body: Record<string, unknown>): Array<PageInput> =>
   return [{ path: "index.html", html: body.html }]
 }
 
-/**
- * A Check: what the caller can publish and, when the body carries Pages,
- * whether they would pass. Publishes nothing; reads `drafts` only for a Slug.
- */
 export const checkReport = Effect.fn("checkReport")(
   function*(body: Record<string, unknown>, key: AuthenticatedKey, capabilities: UploadCapabilities) {
     const report: CheckReport = {
@@ -69,7 +59,6 @@ export const checkReport = Effect.fn("checkReport")(
       flags: capabilities.flags,
       limits: { maxBytes: capabilities.maxBytes, maxPages: capabilities.maxPages },
       capabilities: {
-        // Always true; kept for older CLIs that print it.
         inlineScripts: true,
         multiPage: capabilities.maxPages > 1,
         customUrls: capabilities.customUrls,

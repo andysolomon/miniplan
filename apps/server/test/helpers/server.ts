@@ -10,10 +10,6 @@ import { AppRoutes } from "../../src/http/app.ts"
 import { DraftStorage, StorageError } from "../../src/storage/DraftStorage.ts"
 import { TestDatabaseLive } from "./database.ts"
 
-/**
- * A `DraftStorage` in memory whose objects a test can read. A put of HTML
- * that contains `failPutMarker` fails, so a test can break storage mid-Upload.
- */
 export const failPutMarker = "<!-- fail this put -->"
 
 export const memoryStorage = () => {
@@ -32,11 +28,6 @@ export const memoryStorage = () => {
   return { objects, layer }
 }
 
-/**
- * The whole app on a random port, against this file's throwaway database and
- * `storage`, with the Bootstrap Key inserted before the first test. `env` is
- * the configuration the routes read, in place of `process.env`.
- */
 export const testServer = (storage: Layer.Layer<DraftStorage>, env?: Record<string, string>) => {
   const bootstrapKey = randomToken(32)
   const start = Layer.effectDiscard(prepareDatabase).pipe(
@@ -54,7 +45,6 @@ export const testServer = (storage: Layer.Layer<DraftStorage>, env?: Record<stri
   return { bootstrapKey, layer }
 }
 
-/** POSTs `body` as JSON to `/api/uploads` with `key`. */
 export const postUpload = (body: unknown, key: string) =>
   Effect.gen(function*() {
     const request = HttpClientRequest.post("/api/uploads").pipe(
@@ -65,13 +55,11 @@ export const postUpload = (body: unknown, key: string) =>
     return { status: response.status, body: (yield* response.json) as Record<string, any> }
   })
 
-/** GETs `path` without following redirects. */
 export const get = (path: string) =>
   Effect.gen(function*() {
     const response = yield* HttpClient.execute(HttpClientRequest.get(path))
     return { status: response.status, headers: response.headers, text: yield* response.text }
   }).pipe(Effect.provideService(FetchHttpClient.RequestInit, { keepalive: false, redirect: "manual" }))
 
-/** A small valid page. */
 export const page = (title: string, body = "<p>fine</p>") =>
   `<!doctype html>\n<html>\n<head><title>${title}</title></head>\n<body>\n${body}\n</body>\n</html>\n`

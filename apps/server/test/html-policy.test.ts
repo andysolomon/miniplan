@@ -1,10 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { formatIssue, validateHtml, validateUpload } from "../src/policy/html-policy.ts"
 
-/**
- * A complete page with a title, so a construct under test is the only
- * possible finding. `head` lands on line 5 and `body` on line 8.
- */
 const page = ({ body = "", head = "" }: { readonly head?: string; readonly body?: string }) =>
   [
     "<!doctype html>",
@@ -34,8 +30,6 @@ describe("HTML Policy: accepted constructs return no Issue", () => {
     ["an https preconnect link", page({ head: "<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\">" })],
     ["an https image", page({ body: "<img src=\"https://images.example.com/a.png\" alt=\"\">" })],
     ["an inert on* attribute", page({ body: "<div one=\"x\">text</div>" })],
-    // Upstream 0.0.6 has no rule for <base>; the CLI's offline validator
-    // accepts it, so the server must too. Recorded here so a change is deliberate.
     ["a <base> element (upstream has no rule for it)", page({ head: "<base href=\"https://example.com/\">" })]
   ]
 

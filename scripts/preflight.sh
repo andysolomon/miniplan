@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Runs before `infra:up`. Creating a kind cluster whose host port is already
-# taken fails halfway and leaves a broken cluster behind, so check first.
-#
-# When the cluster already exists the ports are held by its own containers,
-# and the check is skipped.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,7 +20,6 @@ taken=0
 for entry in "host:${HOST_PORT}" "registry:${REGISTRY_PORT}"; do
   label=${entry%%:*}
   port=${entry##*:}
-  # A successful connect means something is listening there.
   if (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then
     echo "preflight: ${label} port ${port} on 127.0.0.1 is already in use" >&2
     taken=1

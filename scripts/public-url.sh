@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Prints the app's address.
-#
-# Loopback is always there. A quick tunnel gets a new random hostname whenever
-# its pod starts, so that address is read live from cloudflared through the
-# Kubernetes API server. A named tunnel keeps the hostname configured in
-# Cloudflare; this script cannot see it.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -23,7 +17,6 @@ fi
 
 path="/api/v1/namespaces/${NAMESPACE}/services/http:${TUNNEL_NAME}:metrics/proxy/quicktunnel"
 
-# Up to a minute: a fresh tunnel takes a few seconds to be given its hostname.
 for _ in $(seq 1 30); do
   host=$(kubectl --context "$KUBE_CONTEXT" get --raw "$path" 2>/dev/null |
     sed -n 's/.*"hostname":"\([^"]*\)".*/\1/p' || true)

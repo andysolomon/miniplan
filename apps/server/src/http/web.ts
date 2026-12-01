@@ -6,25 +6,11 @@ import { keyPage, publicBaseUrl } from "../config.ts"
 import { bootstrapAccountId, bootstrapApiKeyId, listApiKeys, type ListedApiKey, mintApiKey, revokeApiKey } from "../domain/api-keys.ts"
 import { getRequestBaseUrl } from "../domain/public-url.ts"
 
-/**
- * The web side of upstream's `src/web.js` and the home route in `src/api.js`.
- *
- * miniplan has no web sign-in (it needs shoo and `POSTPLAN_SESSION_SECRET`),
- * so every route behind upstream's `requireConfigured` answers what upstream
- * answers without that secret: 503 and its sign-in problem page. Sign-out
- * needs no secret upstream, so it still clears the cookie and goes home.
- *
- * The one exception is the "Connect your CLI" page at `/cli/auth`. With
- * `MINIPLAN_KEY_PAGE=open` it mints and revokes keys for the Bootstrap
- * Account, with no sign-in, for a deployment only trusted people can reach.
- */
-
 const htmlType = "text/html; charset=utf-8"
 
 const escapeHtml = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
 
-/** Upstream's `webPage`, with the styles these pages use. */
 const webPage = (title: string, body: string, header = "") =>
   `<!doctype html>
 <html lang="en">
@@ -65,11 +51,9 @@ const webPage = (title: string, body: string, header = "") =>
 <body>${header}${body}</body>
 </html>`
 
-/** Upstream's `requireConfigured` message, word for word. */
 const webSignInUnavailable =
   "Web sign-in is not configured on this deployment (POSTPLAN_SESSION_SECRET / POSTPLAN_PUBLIC_BASE_URL)."
 
-/** Upstream's `renderAuthError` with that message. */
 const signInProblemPage = webPage(
   "Sign-in problem — Postplan",
   `
@@ -83,14 +67,12 @@ const signInProblemPage = webPage(
 
 const unavailable = HttpServerResponse.text(signInProblemPage, { status: 503, contentType: htmlType })
 
-/** The routes the key page answers when it is open. */
 const keyPageRoutes: ReadonlyArray<readonly ["GET" | "POST", HttpRouter.PathInput]> = [
   ["GET", "/cli/auth"],
   ["POST", "/cli/auth/keys"],
   ["POST", "/cli/auth/keys/:apiKeyId/revoke"]
 ]
 
-/** Every route upstream puts behind `requireConfigured`. */
 export const webRoutes: ReadonlyArray<readonly ["GET" | "POST", HttpRouter.PathInput]> = [
   ["GET", "/auth/sign-in"],
   ["GET", "/auth/callback"],
@@ -101,7 +83,6 @@ export const webRoutes: ReadonlyArray<readonly ["GET" | "POST", HttpRouter.PathI
   ...keyPageRoutes
 ]
 
-/** Upstream's `clearSessionCookie`. */
 const clearSessionCookie = [
   "postplan_session=",
   "Path=/",
@@ -111,7 +92,6 @@ const clearSessionCookie = [
   ...(process.env.NODE_ENV === "development" ? [] : ["Secure"])
 ].join("; ")
 
-/** Upstream's `formatDate`: `2026-12-01 08:03`, in UTC. */
 const formatDate = (value: Date | string): string => {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 16).replace("T", " ")
@@ -127,15 +107,9 @@ const pageHeader = `
     </header>
   `
 
-/**
- * The command a page shows, naming the address Drafts are opened at. It is
- * the Postplan CLI with environment variables until `miniplan` is on npm
- * (#27): `postplan auth login` would replace the real Postplan credentials.
- */
 const uploadCommand = (baseUrl: string, key: string) =>
   `POSTPLAN_API_URL=${baseUrl} POSTPLAN_API_KEY=${key} npx postplan@0.0.6 upload ./plan.html`
 
-/** Upstream's `renderCliAuth`, for the Bootstrap Account. */
 const cliAuthPage = (baseUrl: string, keys: ReadonlyArray<ListedApiKey>) => {
   const rows = keys.map((key) => `
           <tr>
@@ -172,7 +146,6 @@ const cliAuthPage = (baseUrl: string, keys: ReadonlyArray<ListedApiKey>) => {
   )
 }
 
-/** Upstream's `renderCliAuthKey`. */
 const newKeyPage = (baseUrl: string, token: string, keyName: string) =>
   webPage(
     "Your new API key — miniplan",
@@ -207,11 +180,6 @@ const hostOf = (url: string): string | undefined => {
   }
 }
 
-/**
- * The hosts the key page answers on: loopback, and the host of the
- * configured base URL. A `Host` outside this list is a DNS rebinding attempt
- * (a hostile name pointed at 127.0.0.1) or a proxy nobody configured.
- */
 export const isTrustedHost = (host: string | undefined, configuredBase: string | undefined): boolean => {
   if (host === undefined) return false
   const name = hostOf(`http://${host}`)
@@ -221,12 +189,6 @@ export const isTrustedHost = (host: string | undefined, configuredBase: string |
   return configuredBase !== undefined && name === hostOf(configuredBase)
 }
 
-/**
- * The key page has no session cookie to protect it. A request must come in
- * on a trusted host; a browser's `Sec-Fetch-Site: cross-site` is refused; and
- * an `Origin`, when sent, must be a trusted host too. A request with no
- * `Origin`, such as curl, is not a browser and is allowed.
- */
 export const isSameOrigin = (
   headers: Readonly<Record<string, string | undefined>>,
   configuredBase: string | undefined
@@ -239,16 +201,11 @@ export const isSameOrigin = (
   return host !== undefined && isTrustedHost(host, configuredBase)
 }
 
-/** No other site may frame the key page and trick a click on Revoke. */
 const noFraming = HttpServerResponse.setHeaders({
   "content-security-policy": "frame-ancestors 'none'",
   "x-frame-options": "DENY"
 })
 
-/**
- * The home page: what upstream's `renderHome` shows, naming miniplan and its
- * own CLI, with links to CLI setup when the key page is open and to the README.
- */
 const homePage = (baseUrl: string, keyPageOpen: boolean) =>
   `<!doctype html>
 <html lang="en">
@@ -291,8 +248,6 @@ export const WebRoutes = HttpRouter.use(
     const baseUrlOf = (request: HttpServerRequest.HttpServerRequest) =>
       configuredBase ?? getRequestBaseUrl(request.headers)
     const withSql = Effect.provideService(SqlClient.SqlClient, sql)
-    // Typed failures (the database) become a 500; an interrupt, such as a
-    // client hanging up, is left alone.
     const internal = <A extends HttpServerResponse.HttpServerResponse, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.catch((error) => Effect.logError("the key page failed", error).pipe(Effect.as(serverError))),

@@ -27,7 +27,6 @@ const TestServer = HttpRouter.serve(AppRoutes, { disableLogger: true, disableLis
   Layer.provideMerge(TestDatabaseLive)
 )
 
-/** POSTs `body` to /api/check: a value is sent as JSON, a string as it is. */
 const check = (
   body: unknown,
   { contentType = "application/json", key = bootstrapKey as string | null } = {}
@@ -43,7 +42,6 @@ const check = (
 
 const page = (body: string) => `<!doctype html>\n<html>\n<head><title>Check</title></head>\n<body>\n${body}\n</body>\n</html>\n`
 
-/** What upstream reports for an Account without Flags under the default limits. */
 const readiness = {
   ok: true,
   account: { id: "acct_bootstrap", name: "Bootstrap Account", apiKeyName: "Bootstrap API Key" },
@@ -66,7 +64,6 @@ describe.skipIf(!hasTestDatabase)("POST /api/check", () => {
         const { body, status } = yield* check({})
         assert.strictEqual(status, 200)
         assert.deepStrictEqual(body, readiness)
-        // The key order the CLI prints in, as upstream sends it.
         assert.deepStrictEqual(Object.keys(body), ["ok", "account", "flags", "limits", "capabilities"])
       }))
 
@@ -104,7 +101,6 @@ describe.skipIf(!hasTestDatabase)("POST /api/check", () => {
           body.issues.map((issue: any) => [issue.code, issue.line, issue.column]),
           [["blocked-tag", 5, 1], ["external-script", 6, 1], ["blocked-tag", 7, 1]]
         )
-        // The two forms are one Issue, counted twice, at the first one.
         assert.deepStrictEqual(body.issues.map((issue: any) => issue.count), [2, 1, 1])
         assert.strictEqual(body.errors.length, 3)
 
@@ -135,8 +131,6 @@ describe.skipIf(!hasTestDatabase)("POST /api/check", () => {
         const html = `<title>t</title>${"x".repeat(5 * MiB)}`
         const bytes = Buffer.byteLength(html)
         const { body, status } = yield* check({ html })
-        // Upstream answers 200: its parser reads up to 6x the budget, and the
-        // HTML Policy then refuses the decoded page.
         assert.strictEqual(status, 200)
         assert.strictEqual(body.ok, false)
         assert.deepStrictEqual(body.issues, [{
@@ -151,7 +145,6 @@ describe.skipIf(!hasTestDatabase)("POST /api/check", () => {
     it.effect("a body over the read limit (6 x 4 MiB + 1 MiB) is refused with 413 before it is parsed", () =>
       Effect.gen(function*() {
         const error = "Upload is over the 4 MiB HTML limit for this account."
-        // Not JSON at all: a parsed body would be a 400, so a 413 shows it was never parsed.
         const { body, status } = yield* check("x".repeat(25 * MiB + 1))
         assert.strictEqual(status, 413)
         assert.deepStrictEqual(body, { ok: false, error, errors: [error] })

@@ -11,7 +11,6 @@ import { get, memoryStorage, page, postUpload, testServer } from "./helpers/serv
 const storage = memoryStorage()
 const { layer: TestServer } = testServer(storage.layer)
 
-/** A JSON request to the API with `key`, or with no `Authorization` header. */
 const call = (method: "GET" | "POST" | "DELETE", path: string, { body, key }: { body?: unknown; key?: string } = {}) =>
   Effect.gen(function*() {
     let request = HttpClientRequest.make(method)(path)
@@ -21,7 +20,6 @@ const call = (method: "GET" | "POST" | "DELETE", path: string, { body, key }: { 
     return { status: response.status, body: (yield* response.json) as Record<string, any> }
   })
 
-/** A new Account with one API Key, so each test lists only its own Drafts. */
 const newAccount = Effect.gen(function*() {
   const sql = yield* SqlClient.SqlClient
   const id = `acct_${newInternalId()}`
@@ -95,7 +93,6 @@ describe.skipIf(!hasTestDatabase)("Draft management", () => {
         const before = yield* updatedAt()
         assert.deepStrictEqual(yield* listIds(key), [recent.draftId, old.draftId])
 
-        // The CLI lowercases a ref; the server does too.
         const favorited = yield* call("POST", `/api/drafts/${old.draftId.toUpperCase()}/favorite`, {
           key,
           body: { favorite: true }

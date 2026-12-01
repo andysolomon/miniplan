@@ -1,14 +1,6 @@
 import * as Effect from "effect/Effect"
 import { SqlClient } from "effect/sql"
 
-/**
- * Upstream's schema (`postplan@0.0.6`, `src/db.js`) in its final shape: the
- * `CREATE TABLE` statements with every later `ALTER TABLE ... ADD COLUMN`
- * folded in. Column names, types and defaults match upstream so its queries
- * port unchanged.
- *
- * One statement per query: the extended protocol runs a single command.
- */
 const statements = [
   `CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
@@ -93,8 +85,6 @@ const statements = [
     last_login_at TIMESTAMPTZ,
     UNIQUE (provider, subject)
   )`,
-  // Pages of a multi-page Version other than index.html, which stays on
-  // draft_versions.object_key so single-page Versions need no rows here.
   `CREATE TABLE draft_pages (
     draft_version_id TEXT NOT NULL REFERENCES draft_versions(id),
     path TEXT NOT NULL,

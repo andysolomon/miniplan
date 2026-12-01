@@ -13,22 +13,6 @@ const PROD_SEAM = [
   'laptop .env into the hosted cluster.',
 ].join(' ')
 
-/**
- * `live` is a kind cluster on this machine, one per app, registry included.
- * The host port is bound to loopback; the public path is the tunnel, when
- * one is configured.
- *
- * Prod is intentionally unimplemented. The swap is:
- *
- *   return Kubernetes.KubeConfig({
- *     context: 'prod',
- *     registry: { server: 'ghcr.io/acme/miniplan' },
- *     architecture: 'arm64',
- *   })
- *
- * `KubeConfig` is not a resource. It only describes a context kubectl can
- * already use, so it is returned rather than yielded.
- */
 export const provideCluster = (config: AppConfig) =>
   Effect.gen(function* () {
     const stage = yield* Alchemy.Stage

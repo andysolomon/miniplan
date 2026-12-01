@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// End-to-end steps: the real Postplan CLI (postplan@0.0.6), then our own
-// `miniplan` CLI (packages/cli, built here first), against a running miniplan,
-// by default the kind cluster at http://127.0.0.1:<HOST_PORT>.
-//
-//   pnpm e2e                    against the cluster
-//   pnpm e2e http://host:port   against another address
-//
-// The CLIs keep state in ~/.postplan and ~/.miniplan. Every CLI call runs
-// with HOME set to a fresh temporary folder, and with the API URL and key set
-// here, never inherited, so the real credentials are neither read nor
-// written. The run fails if ~/.postplan or ~/.miniplan changes while it runs.
-//
-// The Bootstrap Key comes from the repo-root .env (scripts/gen-env.mjs).
-// Steps that look inside the database use kubectl against the kind cluster
-// named in scripts/app.env.
 import { execFile } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
@@ -25,7 +10,6 @@ const run = promisify(execFile)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const fixtures = resolve(root, "e2e/fixtures")
 const cli = "postplan@0.0.6"
-// Nothing listens here, so the CLI falls back to its bundled offline validator.
 const unreachableApiUrl = "http://127.0.0.1:9"
 
 const readEnv = (file) => parseEnv(readFileSync(resolve(root, file), "utf8"))
@@ -45,11 +29,8 @@ if (!bootstrapKey) {
   process.exit(1)
 }
 
-// --- the real ~/.postplan, watched but never touched ----------------------
-
 const realStateDirs = [join(homedir(), ".postplan"), join(homedir(), ".miniplan")]
 
-/** Every file under `dir` with its size and modification time. */
 const snapshot = (dir) => {
   const files = {}
   const walk = (current) => {
@@ -75,24 +56,13 @@ const snapshot = (dir) => {
 const realState = () => Object.assign({}, ...realStateDirs.map(snapshot))
 const before = realState()
 
-// --- the CLI, in a temporary HOME ------------------------------------------
-
 const home = mkdtempSync(join(tmpdir(), "miniplan-e2e-home-"))
-// npx keeps its cache under HOME; point it at the usual cache so the CLI is
-// not downloaded again on every run. That cache holds packages, not Postplan state.
 const npmCache = process.env.npm_config_cache ?? join(homedir(), ".npm")
 
-// Inherited POSTPLAN_* and MINIPLAN_* variables are dropped: a shell with a
-// real key exported must not reach a CLI.
 const baseEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("POSTPLAN_") && !key.startsWith("MINIPLAN_"))
 )
 
-/**
- * Runs the CLI. Resolves with its exit code and output; never throws on a
- * non-zero exit. `input`, when given, is typed into it and its input closed,
- * as a terminal would.
- */
 const postplan = async (args, { apiKey = bootstrapKey, input } = {}) => {
   const env = {
     ...baseEnv,
@@ -117,11 +87,6 @@ const postplan = async (args, { apiKey = bootstrapKey, input } = {}) => {
 const cliPackage = resolve(root, "packages/cli")
 const miniplanCli = resolve(cliPackage, "dist/main.js")
 
-/**
- * Runs our own CLI, as built for npm, in the same temporary HOME. `apiKey`, when
- * given, is passed as MINIPLAN_API_KEY; otherwise the CLI uses the key it
- * saved. Every call names the server with --api-url.
- */
 const miniplan = async (args, { apiKey, input } = {}) => {
   const env = { ...baseEnv, HOME: home, USERPROFILE: home, ...(apiKey === undefined ? {} : { MINIPLAN_API_KEY: apiKey }) }
   const withUrl = args[0] === "auth" && args[1] === "logout" ? args : [...args, "--api-url", apiUrl]
@@ -136,7 +101,6 @@ const miniplan = async (args, { apiKey, input } = {}) => {
   }
 }
 
-/** `miniplan <args> --json`, parsed. */
 const miniplanJson = async (args, options) => {
   const result = await miniplan([...args, "--json"], options)
   try {
@@ -146,7 +110,6 @@ const miniplanJson = async (args, options) => {
   }
 }
 
-/** Mints a key from the key page, as a browser on this machine would. */
 const mintFromPage = async () => {
   const minted = await fetch(`${apiUrl}/cli/auth/keys`, { method: "POST", signal: AbortSignal.timeout(30_000) })
   const token = (await minted.text()).match(/<code id="key">([^<]+)<\/code>/)?.[1]
@@ -154,7 +117,6 @@ const mintFromPage = async () => {
   return token
 }
 
-/** Revokes a key from the key page. */
 const revokeFromPage = async (token) => {
   const me = await api("GET", "/api/me", { apiKey: token })
   const revoked = await fetch(`${apiUrl}/cli/auth/keys/${me.body.apiKeyId}/revoke`, {
@@ -166,7 +128,6 @@ const revokeFromPage = async (token) => {
   expect((await api("GET", "/api/me", { apiKey: token })).status === 401, "the revoked key still works")
 }
 
-/** A JSON call to the API, for the steps the CLI has no command for. */
 const api = async (method, path, { apiKey = bootstrapKey, body } = {}) => {
   const headers = { Authorization: `Bearer ${apiKey}` }
   if (body !== undefined) headers["Content-Type"] = "application/json"
@@ -179,7 +140,6 @@ const api = async (method, path, { apiKey = bootstrapKey, body } = {}) => {
   return { status: response.status, body: await response.json() }
 }
 
-/** A single value from the cluster's Postgres. */
 const psql = async (query) => {
   const { stdout } = await run("kubectl", [
     "--context",
@@ -198,7 +158,6 @@ const psql = async (query) => {
   return stdout.trim()
 }
 
-/** kubectl against the cluster's namespace; resolves with stdout. */
 const kubectl = async (...args) => {
   const { stdout } = await run("kubectl", ["--context", appEnv.KUBE_CONTEXT, "-n", appEnv.NAMESPACE, ...args], {
     timeout: 240_000
@@ -206,7 +165,6 @@ const kubectl = async (...args) => {
   return stdout.trim()
 }
 
-/** Polls `check` once a second until it returns true, or fails after `seconds`. */
 const waitFor = async (what, seconds, check) => {
   for (let n = 0; n < seconds; n++) {
     if (await check().catch(() => false)) return
@@ -215,7 +173,6 @@ const waitFor = async (what, seconds, check) => {
   throw new StepFailure(`timed out after ${seconds}s waiting for ${what}`)
 }
 
-/** `postplan check --json`, parsed. */
 const checkJson = async (args, options) => {
   const result = await postplan(["check", ...args, "--json"], options)
   let report
@@ -227,7 +184,6 @@ const checkJson = async (args, options) => {
   return { result, report }
 }
 
-/** The parts of a Check report the online and offline validators both produce. */
 const markup = (report) => ({
   totalBytes: report.totalBytes,
   pages: report.pages,
@@ -236,7 +192,6 @@ const markup = (report) => ({
   warnings: report.warnings
 })
 
-/** `postplan upload --json`, parsed. */
 const uploadJson = async (args, options) => {
   const result = await postplan(["upload", ...args, "--json"], options)
   let receipt
@@ -248,7 +203,6 @@ const uploadJson = async (args, options) => {
   return { result, receipt }
 }
 
-/** `curl -fsS <url> | cmp - <file>`: exits 0 only when the URL serves the file's bytes. */
 const sameBytes = async (url, file) => {
   try {
     await run("sh", ["-c", "curl -fsS \"$1\" | cmp - \"$2\"", "sh", url, file], { timeout: 30_000 })
@@ -266,9 +220,6 @@ const expect = (condition, message, detail) => {
 
 const output = (result) => `exit ${result.code}\nstdout: ${result.stdout.trim()}\nstderr: ${result.stderr.trim()}`
 
-// --- steps -------------------------------------------------------------------
-
-/** State shared between steps. */
 const state = {}
 
 const steps = [
@@ -305,7 +256,6 @@ const steps = [
     expect(!existsSync(join(home, ".postplan/credentials.json")), "login saved credentials in the temporary HOME")
   }],
   ["the key page at /cli/auth mints a key that auth login accepts", async () => {
-    // The page postplan's auth login points at. The cluster switches it on.
     const page = await fetch(`${apiUrl}/cli/auth`, { signal: AbortSignal.timeout(30_000) })
     expect(page.status === 200, `/cli/auth answered ${page.status}`)
     expect((await page.text()).includes("Connect your CLI"), "/cli/auth is not the key page")
@@ -316,8 +266,6 @@ const steps = [
     expect(login.stdout.includes("Logged in as Bootstrap Account"), "login did not name the Account", output(login))
     const whoami = await postplan(["whoami"], { apiKey: token })
     expect(whoami.code === 0 && whoami.stdout.includes("Account: Bootstrap Account"), "whoami rejected the key", output(whoami))
-    // Remove the credentials login saved, so later steps use only their own key,
-    // and revoke the key from the page, so runs do not pile keys up.
     rmSync(join(home, ".postplan/credentials.json"), { force: true })
     await revokeFromPage(token)
   }],
@@ -372,8 +320,6 @@ const steps = [
     expect(receipt.action === "created", `action is ${receipt.action}`, output(result))
     expect(/^[0-9a-z]{12}$/.test(receipt.draftId ?? ""), "draftId is not 12 characters of [0-9a-z]", output(result))
     expect(receipt.versionNumber === 1, `versionNumber is ${receipt.versionNumber}`, output(result))
-    // The path, not the origin: the server names its configured base URL, which
-    // need not be the address this run was given.
     expect(new URL(receipt.url).pathname === `/d/${receipt.draftId}`, `url is ${receipt.url}`, output(result))
     expect(/^[0-9a-f]{64}$/.test(receipt.contentHash ?? ""), "contentHash is not a SHA-256", output(result))
     state.draft = receipt
@@ -438,7 +384,6 @@ const steps = [
     expect(draftsAfter === draftsBefore, `drafts went from ${draftsBefore} to ${draftsAfter}`)
   }],
   ["upload report/ --new makes one Version whose Receipt lists every Page", async () => {
-    // The trailing slash is how the issue's Verify line spells the folder.
     const { receipt, result } = await uploadJson([`${join(fixtures, "report")}/`, "--new"])
     expect(result.code === 0 && receipt.ok === true, "folder upload was not ok", output(result))
     expect(receipt.action === "created" && receipt.versionNumber === 1, "folder upload is not a new Version 1", output(result))
@@ -477,7 +422,6 @@ const steps = [
     }
   }],
   ["favorite moves a Draft to the top of the list, and unfavorite moves it back", async () => {
-    // `list --json` prints the API's drafts in the order the server sorted them.
     const order = async () => {
       const result = await postplan(["list", "--json"])
       expect(result.code === 0, "list --json did not exit 0", output(result))
@@ -553,7 +497,6 @@ const steps = [
     expect(login.stdout.includes("Logged in as Bootstrap Account"), "login did not name the Account", output(login))
     const credentials = join(home, ".miniplan/credentials.json")
     expect((statSync(credentials).mode & 0o777) === 0o600, "credentials are not mode 600")
-    // No MINIPLAN_API_KEY from here on: the saved key is used.
     const whoami = await miniplan(["whoami"])
     expect(whoami.code === 0 && whoami.stdout.includes("Account: Bootstrap Account"), "whoami failed", output(whoami))
   }],
@@ -572,7 +515,6 @@ const steps = [
     expect(first.result.code === 0 && first.json.action === "created" && first.json.versionNumber === 1, "first upload", output(first.result))
     const { detail, same } = await sameBytes(first.json.url, file)
     expect(same, `curl ${first.json.url} | cmp - ${file} failed`, detail)
-    // No --draft: the CLI finds the Draft it saved for this path.
     const again = await miniplanJson(["upload", file])
     expect(again.json.action === "unchanged" && again.json.draftId === first.json.draftId, "the same path made a new Draft", output(again.result))
     state.mine.draft = first.json
@@ -602,7 +544,6 @@ const steps = [
     expect(result.code === 0 && json.owned === true, "download failed", output(result))
     expect(readFileSync(json.path, "utf8") === readFileSync(state.mine.file, "utf8"), "download differs from the upload")
     writeFileSync(json.path, readFileSync(json.path, "utf8").replace("A miniplan CLI plan", "An edited miniplan CLI plan"))
-    // No --draft: download saved the Draft for the downloaded path.
     const back = await miniplanJson(["upload", json.path])
     expect(back.json.action === "updated" && back.json.draftId === state.mine.draft.draftId && back.json.versionNumber === 2, "upload back", output(back.result))
     const { detail, same } = await sameBytes(state.mine.draft.url, json.path)
@@ -649,7 +590,6 @@ const steps = [
     const serverPod = await kubectl("get", "pod", "-l", server, "-o", "jsonpath={.items[0].metadata.name}")
     await kubectl("delete", "pod", serverPod, "postgres-0", "garage-0", "--wait=true")
 
-    // The StatefulSets may not have made the new pods yet; waiting on a missing pod fails at once.
     await kubectl("wait", "--for=create", "pod/postgres-0", "pod/garage-0", "--timeout=60s")
     await kubectl("wait", "--for=condition=Ready", "pod/postgres-0", "pod/garage-0", "--timeout=180s")
     await kubectl("wait", "--for=condition=Ready", "pod", "-l", server, "--timeout=180s")

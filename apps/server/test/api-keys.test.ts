@@ -15,7 +15,6 @@ import { hasTestDatabase, TestDatabaseLive } from "./helpers/database.ts"
 
 const bootstrapKey = randomToken(32)
 
-/** One server start's database work, with this file's Bootstrap Key in the environment. */
 const start = prepareDatabase.pipe(
   Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { POSTPLAN_BOOTSTRAP_API_KEY: bootstrapKey } })))
 )
@@ -45,7 +44,6 @@ const revoke = (key: string, apiKeyId: string) =>
 const unauthorized = { ok: false, error: "Missing or invalid API key." }
 
 describe.skipIf(!hasTestDatabase)("API Keys", () => {
-  // Tests run in order; the first one inserts the Bootstrap Key.
   layer(TestServer)((it) => {
     it.effect("the Bootstrap Key is inserted once, and only its hash is stored", () =>
       Effect.gen(function*() {

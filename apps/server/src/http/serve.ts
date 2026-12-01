@@ -5,16 +5,8 @@ import { SqlClient } from "effect/sql"
 import { type DraftRow, findPublicDraftVersion, type PageRow, type VersionRow } from "../domain/drafts.ts"
 import { DraftStorage } from "../storage/DraftStorage.ts"
 
-/**
- * Draft serving, ported from upstream's `serveDraft`, `sendPage` and
- * `findPublicDraftVersion`. Every client gets the exact uploaded bytes: no
- * browser detection, wrapper or interstitial. Only the response headers
- * differ between a script-free page and a scripted one.
- */
-
 const htmlType = "text/html; charset=utf-8"
 
-/** Upstream's `renderNotFound`, the body of every 404 on a draft route. */
 const notFoundPage = `<!doctype html>
 <html lang="en">
 <head>
@@ -63,12 +55,6 @@ const notFound = HttpServerResponse.text(notFoundPage, { status: 404, contentTyp
 
 const internalError = HttpServerResponse.jsonUnsafe({ ok: false, error: "Internal server error." }, { status: 500 })
 
-/**
- * Upstream's `draftContentSecurityPolicy`. A scripted page gets a response
- * sandbox without `allow-same-origin`: its scripts can change its own DOM but
- * run in an opaque origin. Images, media, fonts and stylesheets may load from
- * any https host.
- */
 export const draftContentSecurityPolicy = (allowInlineScripts: boolean): string => {
   const inline = allowInlineScripts ? "'unsafe-inline'" : "'none'"
   const directives = [
@@ -94,14 +80,9 @@ export const draftContentSecurityPolicy = (allowInlineScripts: boolean): string 
 
 interface DraftTarget {
   readonly ref: string
-  /** The path below the Draft root: `/d/<ref>` gives `[]`, `/d/<ref>/` gives `[""]`. */
   readonly segments: ReadonlyArray<string>
 }
 
-/**
- * Upstream's `draftTarget`, apex form only. Each segment is decoded once; an
- * undecodable segment or an encoded "/" names no Draft.
- */
 const draftTarget = (path: string): DraftTarget | undefined => {
   const segments: Array<string> = []
   for (const raw of path.split("/").slice(1)) {
@@ -118,24 +99,11 @@ const draftTarget = (path: string): DraftTarget | undefined => {
   return { ref: segments[1].toLowerCase(), segments: segments.slice(2) }
 }
 
-/**
- * Draft routes: `/d/<ref>`, `/d/<ref>/raw`, `/d/<ref>/v/<n>`, the same under
- * `v/<n>/`, and Page paths. Any other request answers upstream's 404 page,
- * with the global headers, whatever its method.
- *
- * A wildcard on the plain router: the find-my-way router always prefers the
- * API's static routes, so this only sees paths nothing else claims.
- */
 export const ServeRoutes = HttpRouter.use(
   Effect.fn(function*(router) {
     const sql = yield* SqlClient.SqlClient
     const storage = yield* DraftStorage
 
-    /**
-     * One Page with its headers: the Version row for index.html, or a
-     * `draft_pages` row. miniplan has no anonymous Uploads, so every Version
-     * was made with an API Key and a scripted Page may run its scripts.
-     */
     const sendPage = Effect.fn("sendPage")(function*(draft: DraftRow, version: VersionRow, page: PageRow) {
       const html = yield* storage.get(page.object_key).pipe(
         Effect.flatMap(Option.match({
@@ -153,18 +121,11 @@ export const ServeRoutes = HttpRouter.use(
       })
     })
 
-    /**
-     * Below the Draft root, `v/<n>/` pins a Version, `raw` (or `raw/`) names
-     * the index Page, and anything else names a Page of a multi-page Version.
-     */
     const serveDraft = Effect.fn("serveDraft")(function*(request: HttpServerRequest.HttpServerRequest) {
-      // Upstream serves Drafts on GET only; every other method gets its 404 page.
       if (request.method !== "GET" && request.method !== "HEAD") return notFound
       const queryStart = request.url.indexOf("?")
       const path = queryStart === -1 ? request.url : request.url.slice(0, queryStart)
       const query = queryStart === -1 ? "" : request.url.slice(queryStart)
-      // Redirects stay inside the Draft and keep the query. Every target
-      // starts with the Draft root, so it can never become "//host".
       const redirectTo = (location: string) => HttpServerResponse.redirect(`${location}${query}`, { status: 302 })
 
       const target = draftTarget(path)
@@ -189,13 +150,9 @@ export const ServeRoutes = HttpRouter.use(
       const multiPage = Number(version.page_count || 1) > 1
       const pagePath = parts.join("/")
 
-      // Relative links on ".../raw/" would resolve under "raw/"; ".../raw"
-      // resolves them against the Draft root, like the index Page itself.
       if (rawWithSlash && multiPage) return redirectTo(path.slice(0, -1))
 
       if (pagePath === "" || pagePath === "index.html") {
-        // Relative links between Pages only resolve from a URL ending in "/".
-        // A single-page Draft is served at its root as it is.
         if (parts.length === 0 && multiPage) return redirectTo(`${path}/`)
         return yield* sendPage(draft, version, version)
       }

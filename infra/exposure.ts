@@ -7,17 +7,10 @@ import type { Namespace } from './namespace.ts'
 import type { ResolvedSecrets } from './secrets.ts'
 import type { Workload } from './workload.ts'
 
-/** Pinned. `latest` would let a restart change the tunnel client. */
 const TUNNEL_IMAGE = 'cloudflare/cloudflared:2026.11.1'
-/** `/ready` for probes, `/quicktunnel` for the public hostname. */
 const TUNNEL_METRICS_PORT = 2000
 const TUNNEL_UID = 65532
 
-/**
- * Loopback NodePort is always there. `publish` adds a tunnel beside it:
- * `quick` dials trycloudflare.com with no account, `named` runs a token
- * from the tunnel Secret for a hostname you own.
- */
 export const provideExposure = (
   cluster: LocalCluster,
   namespace: Namespace,
@@ -112,8 +105,6 @@ export const provideExposure = (
                     httpGet: { path: '/ready', port: 'metrics' },
                     periodSeconds: 5,
                   },
-                  // A restart of a quick tunnel changes the public hostname,
-                  // so only give up after five minutes of failing probes.
                   livenessProbe: {
                     httpGet: { path: '/ready', port: 'metrics' },
                     initialDelaySeconds: 30,
@@ -155,8 +146,6 @@ export const provideExposure = (
 function tunnelArgs(config: AppConfig): string[] {
   const metrics = ['tunnel', '--no-autoupdate', '--metrics', `0.0.0.0:${TUNNEL_METRICS_PORT}`]
   if (config.publish === 'named') {
-    // cloudflared reads TUNNEL_TOKEN from the environment, so the token
-    // never appears in args or `kubectl describe`.
     return [...metrics, 'run']
   }
   return [...metrics, '--url', `http://${config.name}:${config.appPort}`]

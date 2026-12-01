@@ -5,7 +5,6 @@ import { describe } from "vitest"
 import { currentMigration, latestMigration, runMigrations } from "../src/db/migrations.ts"
 import { hasTestDatabase, TestDatabaseLive } from "./helpers/database.ts"
 
-/** Upstream's seven tables (`postplan@0.0.6`, `src/db.js`). */
 const upstreamTables = [
   "accounts",
   "api_keys",

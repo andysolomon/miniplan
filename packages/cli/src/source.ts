@@ -4,19 +4,12 @@ import path from "node:path"
 import { CliError } from "./errors.ts"
 
 export interface UploadSource {
-  /** The absolute path given. */
   readonly resolved: string
-  /** The folder git metadata is read from. */
   readonly dir: string
   readonly filename: string
-  /** `{ html }` for a file, `{ files }` for a folder, as the server reads them. */
   readonly body: { readonly html: string } | { readonly files: ReadonlyArray<{ path: string; html: string }> }
 }
 
-/**
- * Upstream's `readUploadSource`: one HTML file, or every `.html` file under a
- * folder (skipping dotfiles and `node_modules`), keyed by relative path.
- */
 export const readUploadSource = (target: string, cwd = process.cwd()): UploadSource => {
   const resolved = path.resolve(cwd, target)
   if (!fs.existsSync(resolved)) throw new CliError(`Path does not exist: ${resolved}`)
@@ -54,7 +47,6 @@ const git = (args: ReadonlyArray<string>, cwd: string): string | null => {
   }
 }
 
-/** Upstream's `parseRemote`: host, org and name from an ssh, https or path remote. */
 export const parseRemote = (remote: string | null): { host?: string; org?: string; name?: string } => {
   if (!remote) return {}
   const cleaned = remote.replace(/\.git$/, "")
@@ -64,17 +56,11 @@ export const parseRemote = (remote: string | null): { host?: string; org?: strin
     const url = new URL(cleaned)
     const parts = url.pathname.split("/").filter(Boolean)
     if (parts.length >= 2) return { host: url.hostname, org: parts[0]!, name: parts.at(-1)! }
-  } catch {
-    // Not a URL; fall through to a path.
-  }
+  } catch {}
   const parts = cleaned.split("/").filter(Boolean)
   return parts.length >= 2 ? { org: parts.at(-2)!, name: parts.at(-1)! } : {}
 }
 
-/**
- * Upstream's provenance: the repository and commit an Upload came from, and
- * its CI run. Stored as sent and shown in `list`; never used to authorize.
- */
 export const collectMetadata = (cwd: string, env: NodeJS.ProcessEnv = process.env): Record<string, unknown> => {
   const repoRoot = git(["rev-parse", "--show-toplevel"], cwd)
   const remote = parseRemote(git(["config", "--get", "remote.origin.url"], cwd))
@@ -97,7 +83,6 @@ export const collectMetadata = (cwd: string, env: NodeJS.ProcessEnv = process.en
     gitBranch: git(["rev-parse", "--abbrev-ref", "HEAD"], cwd),
     gitCommitSha: git(["rev-parse", "HEAD"], cwd),
     gitCommitSubject: git(["log", "-1", "--format=%s"], cwd),
-    // null outside a git repository; true or false inside one.
     gitDirty: status === null ? null : status.length > 0,
     ...ci
   }

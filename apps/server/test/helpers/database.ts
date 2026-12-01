@@ -9,29 +9,19 @@ import { runMigrations } from "../../src/db/migrations.ts"
 
 const adminUrl = process.env.TEST_DATABASE_URL ?? ""
 
-// Integration tests skip on a laptop without a database, and fail in CI, so a
-// missing service container can never turn the suite green by skipping it.
 if (adminUrl === "" && process.env.CI !== undefined && process.env.CI !== "" && process.env.CI !== "false") {
   throw new Error("TEST_DATABASE_URL is not set. CI must provide a Postgres for the integration tests.")
 }
 
-/** False when the integration tests should skip: no `TEST_DATABASE_URL`, outside CI. */
 export const hasTestDatabase = adminUrl !== ""
 
-/** Every throwaway database starts with this, so a leftover is easy to spot. */
 export const testDatabasePrefix = "miniplan_test_"
 
-/** The throwaway database behind the current test file. */
 export class TestDatabase extends Context.Service<TestDatabase, {
   readonly name: string
-  /** Drops the database while the server's pool is still pointed at it. */
   readonly stop: Effect.Effect<void>
 }>()("miniplan/test/TestDatabase") {}
 
-/**
- * One database per test file: created through `TEST_DATABASE_URL`, migrated,
- * handed to the file as `SqlClient`, and dropped when the file's layer closes.
- */
 export const TestDatabaseLive = Layer.unwrap(
   Effect.gen(function*() {
     const admin = yield* PgClient.PgClient

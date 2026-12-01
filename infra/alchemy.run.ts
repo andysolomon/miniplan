@@ -1,23 +1,3 @@
-/**
- * miniplan, in its own kind cluster:
- *
- *   kind cluster (+ local image registry, loopback NodePort)
- *     └─ namespace
- *          ├─ Secrets (from the gitignored .env)
- *          ├─ Postgres StatefulSet + volume
- *          ├─ Garage StatefulSet + volume (makes its own key and bucket)
- *          ├─ image Deployment (scaled to zero; builds and pushes the image)
- *          ├─ serving Deployment / Service
- *          └─ optional cloudflared tunnel
- *
- *   pnpm infra:up      create or update everything
- *   pnpm infra:plan    show what would change
- *   pnpm infra:down    tear it all down, cluster included
- *   pnpm url           print the local address, and the quick-tunnel address
- *
- * Change the app in app.config.ts. The modules next to this file are the
- * pieces: cluster, namespace, secrets, postgres, garage, workload, exposure.
- */
 import * as Kubernetes from '@alchemy.run/kubernetes'
 import * as Alchemy from 'alchemy'
 import * as Effect from 'effect/Effect'

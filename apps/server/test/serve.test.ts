@@ -55,7 +55,6 @@ describe.skipIf(!hasTestDatabase)("GET /d/<ref>", () => {
   layer(TestServer)((it) => {
     it.effect("the Draft URL, /raw and /v/1/raw serve the uploaded bytes exactly", () =>
       Effect.gen(function*() {
-        // Bytes a re-encoding would change: non-ASCII text and CRLF line ends.
         const html = page("Bytes", "<p>naïve café, 日本語</p>\r\n<p>two</p>")
         const { body } = yield* upload({ html })
         const root = `/d/${body.draftId}`
@@ -164,7 +163,6 @@ describe.skipIf(!hasTestDatabase)("GET /d/<ref>", () => {
         assert.strictEqual(response.headers["x-content-type-options"], "nosniff")
       }))
 
-    // A smoke test only: #7 owns the multi-page cases.
     it.effect("a two-page Draft redirects its root to a slash and serves a Page by clean URL", () =>
       Effect.gen(function*() {
         const index = page("Report", "<a href=\"details\">details</a>")

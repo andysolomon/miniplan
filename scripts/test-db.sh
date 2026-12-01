@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Starts a throwaway postgres:18.7 on a spare loopback port and prints a
-# TEST_DATABASE_URL for it. Integration tests create and drop one database per
-# test file through that URL. During first start the image runs a temporary
-# server on a socket only, so readiness is checked over TCP.
-#
-#   export TEST_DATABASE_URL=$(./scripts/test-db.sh)
-#   pnpm test
-#   ./scripts/test-db.sh stop
 set -euo pipefail
 
 name=miniplan-test-db
@@ -17,7 +9,6 @@ if [ "${1:-}" = "stop" ]; then
 fi
 
 if ! docker inspect "$name" >/dev/null 2>&1; then
-  # An empty host port lets Docker pick a free one on loopback.
   docker run --detach --rm --name "$name" \
     --publish 127.0.0.1::5432 \
     --env POSTGRES_USER=miniplan \

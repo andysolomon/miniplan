@@ -14,6 +14,4 @@ const ServerLive = HttpRouter.serve(AppRoutes).pipe(
   Layer.provide([DatabaseLive, DraftStorage.layerS3])
 )
 
-// `runMain` interrupts the launched layer on SIGTERM and SIGINT. Closing the
-// server layer stops accepting connections and lets open requests finish.
 NodeRuntime.runMain(Layer.launch(ServerLive))

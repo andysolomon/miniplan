@@ -2,7 +2,6 @@ import fs from "node:fs"
 import path from "node:path"
 import { CliError } from "./errors.ts"
 
-/** Upstream's `formatBytes`. */
 export const formatBytes = (bytes: number): string => {
   if (bytes >= 1024 * 1024) return `${+(bytes / (1024 * 1024)).toFixed(1)} MiB`
   if (bytes >= 1024) return `${+(bytes / 1024).toFixed(1)} KiB`
@@ -19,7 +18,6 @@ export interface Issue {
   readonly fix?: string
 }
 
-/** Upstream's `formatIssue`: `path line 8:1: message (3 places) Fix: ...`. */
 export const formatIssue = (issue: Issue): string => {
   const location = issue.line ? `line ${issue.line}:${issue.column}` : null
   const where = [issue.path, location].filter(Boolean).join(" ")
@@ -28,7 +26,6 @@ export const formatIssue = (issue: Issue): string => {
   return `${where ? `${where}: ` : ""}${issue.message}${count}${fix}`
 }
 
-/** Upstream's `timeAgo`: `just now`, `5 minutes ago`, `2 days ago`. */
 export const timeAgo = (value: string | undefined | null, now = Date.now()): string => {
   if (!value) return "unknown"
   const then = new Date(value).getTime()
@@ -49,14 +46,9 @@ export const timeAgo = (value: string | undefined | null, now = Date.now()): str
   return "just now"
 }
 
-/** Upstream's `shellQuote`: bare when safe, single-quoted otherwise. */
 export const shellQuote = (value: string): string =>
   /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`
 
-/**
- * A Draft id, or a Draft URL (`<base>/d/<ref>/...`), as the Draft's ref.
- * Upstream also reads `<ref>.<host>` subdomains; miniplan serves by path only.
- */
 export const parseDraftRef = (input: string): string => {
   if (!input.includes("://")) return input.toLowerCase()
   let url: URL
@@ -76,7 +68,6 @@ export const parseDraftRef = (input: string): string => {
   throw new CliError(`${input} is not a miniplan Draft URL.`)
 }
 
-/** `file`, or the first free `<name>-2<ext>`, `<name>-3<ext>`, ... */
 export const uniquePath = (file: string): string => {
   const { dir, ext, name } = path.parse(file)
   let candidate = file

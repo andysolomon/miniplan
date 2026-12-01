@@ -5,11 +5,9 @@ import { describe } from "vitest"
 import { hasTestDatabase } from "./helpers/database.ts"
 import { memoryStorage, testServer } from "./helpers/server.ts"
 
-/** Upstream's `requireConfigured` message, copied from `.upstream/package/src/web.js`. */
 const webSignInUnavailable =
   "Web sign-in is not configured on this deployment (POSTPLAN_SESSION_SECRET / POSTPLAN_PUBLIC_BASE_URL)."
 
-// An empty configuration, so a shell that exports MINIPLAN_KEY_PAGE cannot change these tests.
 const { layer: TestServer } = testServer(memoryStorage().layer, {})
 
 const send = (method: "GET" | "POST", path: string) =>
@@ -28,9 +26,7 @@ describe.skipIf(!hasTestDatabase)("web routes and the home page", () => {
         assert.include(text, "<h1>miniplan</h1>")
         assert.include(text, "href=\"https://github.com/andysolomon/miniplan#readme\"")
         assert.match(text, /<pre>POSTPLAN_API_URL=http:\/\/[^ <]+:\d+ POSTPLAN_API_KEY=&lt;key&gt; npx postplan@0\.0\.6 upload \.\/plan\.html<\/pre>/)
-        // No base URL is configured here, so the page names the address the request came in on.
         assert.match(text, /Public base URL: http:\/\/[^ <]+:\d+</)
-        // The key page is off by default, so the home page does not link to it.
         assert.notInclude(text, "href=\"/cli/auth\"")
         assert.strictEqual(headers["cache-control"], "no-store")
       }))

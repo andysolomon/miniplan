@@ -10,13 +10,11 @@ import { sha256 } from "./hash.ts"
 import { newDraftId, newInternalId } from "./ids.ts"
 import { slugProblem } from "./slug.ts"
 
-/** An Upload the server will not store, with upstream's status and message. */
 export class UploadRefused extends Schema.TaggedError<UploadRefused>()("UploadRefused", {
   status: Schema.Literals([403, 404, 409, 422]),
   error: Schema.String
 }) {}
 
-/** Upstream's `slugRequestProblem`: why this caller cannot use `slug`, or null. */
 export const slugRequestProblem = (slug: string, capabilities: UploadCapabilities): UploadRefused | null => {
   if (!capabilities.customUrls) {
     return new UploadRefused({
@@ -28,25 +26,20 @@ export const slugRequestProblem = (slug: string, capabilities: UploadCapabilitie
   return problem === null ? null : new UploadRefused({ status: 422, error: problem })
 }
 
-/** Where an Upload came from, as the request reports it. Provenance, never authorization. */
 export interface UploadOrigin {
   readonly sourceIp: string | null
   readonly userAgent: string | null
-  /** Upstream stores Railway's `X-Railway-Request-Id` here; miniplan keeps the column and the header. */
   readonly requestId: string | null
 }
 
-/** The fields of an Upload body other than its Pages. Every one may be missing or of the wrong type. */
 export interface UploadFields {
   readonly draftId: string | null
   readonly slug: string | null
   readonly filename: unknown
   readonly description: unknown
-  /** The CLI's git, CI and version facts. Stored on `upload_events` as sent. */
   readonly metadata: Record<string, unknown>
 }
 
-/** Reads the non-Page fields of an Upload body. A `metadata` that is not an object is stored as `{}`. */
 export const uploadFields = (body: Record<string, unknown>, slug: string | null): UploadFields => ({
   draftId: body.draftId ? String(body.draftId) : null,
   slug,
@@ -57,7 +50,6 @@ export const uploadFields = (body: Record<string, unknown>, slug: string | null)
     : {}
 })
 
-/** What an Upload stored, or kept. The first fields of upstream's Receipt, in its order. */
 export interface StoredUpload {
   readonly created: boolean
   readonly unchanged: boolean
@@ -76,18 +68,8 @@ interface DraftRow {
   readonly current_version_id: string | null
 }
 
-/** A text column from the CLI: trimmed, cut to 255 characters, or null. */
 const text = (value: unknown, maxLength?: number): string | null => cleanText(value, maxLength) ?? null
 
-/**
- * Stores a valid Upload, as upstream's `handleUpload` does, in one transaction.
- *
- * The Draft row is locked with `FOR UPDATE` before the next Version number is
- * read, so two Uploads to one Draft take numbers one at a time. Content equal
- * to the Current Version's hash adds no Version: a blind retry is safe. The
- * HTML objects are put before the Version row is inserted, so a failed put
- * leaves no row; a failed commit after a put leaves an unreferenced object.
- */
 export const storeUpload = Effect.fn("storeUpload")(function*(
   validation: UploadValidation,
   fields: UploadFields,
@@ -99,7 +81,6 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
   const { draftId, metadata, slug } = fields
   const description = text(fields.description, 1000)
 
-  // Both lookups lock the row, as upstream's `findDraftBySlug` and `findOwnedDraft` do.
   const findDraftBySlug = (slug: string) =>
     sql<DraftRow>`
       SELECT * FROM drafts
@@ -116,9 +97,6 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
     `.pipe(Effect.map((rows) => rows[0]))
 
   const store = Effect.gen(function*() {
-    // A Slug is the Draft's portable identity: the same Slug updates the same
-    // Draft from any machine. A draftId sent with it must name that same
-    // Draft; with a free Slug, draftId names the Draft to rename.
     const slugDraft = slug === null ? undefined : yield* findDraftBySlug(slug)
     if (slugDraft !== undefined && slugDraft.account_id !== key.accountId) {
       return yield* new UploadRefused({ status: 409, error: `The custom URL "${slug}" belongs to another account.` })
@@ -140,7 +118,6 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
           SELECT id, version_number, content_hash FROM draft_versions WHERE id = ${existing.current_version_id}
         `
       : []
-    // Re-sending identical content (a blind retry) keeps the Current Version.
     const unchanged = current !== undefined && current.content_hash === validation.contentHash
 
     const id = existing?.id ?? newDraftId()
@@ -162,8 +139,6 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
       yield* insertVersion({ id, existing, versionId, versionNumber, title, description })
     }
 
-    // Draft fields apply even when the content is unchanged; only new
-    // content moves updated_at.
     yield* sql`
       UPDATE drafts
       SET current_version_id = ${versionId},
@@ -188,11 +163,6 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
     } satisfies StoredUpload
   })
 
-  /**
-   * Upstream's `insertVersion`: the Page objects, the Draft row for a new
-   * Draft, the Version row, a `draft_pages` row per Page other than
-   * index.html, and the upload event.
-   */
   const insertVersion = Effect.fn("insertVersion")(function*({ description, existing, id, title, versionId, versionNumber }: {
     readonly id: string
     readonly existing: DraftRow | undefined
@@ -262,7 +232,6 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
   })
 
   return yield* sql.withTransaction(store).pipe(
-    // Two Uploads racing to claim the same new Slug.
     Effect.catchTag("SqlError", (error): Effect.Effect<never, SqlError.SqlError | UploadRefused> =>
       error.reason._tag === "UniqueViolation" && error.reason.constraint === "drafts_slug_idx"
         ? Effect.fail(new UploadRefused({ status: 409, error: "That custom URL was just taken. Pick another." }))
