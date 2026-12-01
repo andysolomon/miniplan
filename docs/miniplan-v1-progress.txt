@@ -44,11 +44,11 @@ On completion, move this file and the plan to docs/archive/.
     [x] 6.2 - draft_pages writes (landed with Phase 5)
     [x] 6.3 - Page resolution in serving (landed with Phase 5)
     [x] 6.4 - Tests, report fixture and folder steps in e2e
-[ ] 7.0 - Phase 7 - Manage Drafts (#8, W-000007)
-    [ ] 7.1 - List, favorite, delete, disable domain functions
-    [ ] 7.2 - Five routes
-    [ ] 7.3 - Deleted and Disabled Drafts in serving
-    [ ] 7.4 - Two-Account tests and list, favorite, download steps in e2e
+[x] 7.0 - Phase 7 - Manage Drafts (#8, W-000007)
+    [x] 7.1 - List, favorite, delete, disable domain functions
+    [x] 7.2 - Five routes
+    [x] 7.3 - Deleted and Disabled Drafts in serving (landed with Phase 5)
+    [x] 7.4 - Two-Account tests and list, favorite, download steps in e2e
 [ ] 8.0 - Phase 8 - Exit gate (#9, W-000008)
     [ ] 8.1 - 503 web routes and home page
     [ ] 8.2 - Slug refusal

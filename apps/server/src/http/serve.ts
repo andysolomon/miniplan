@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
+import { type DraftRow, findPublicDraftVersion, type PageRow, type VersionRow } from "../domain/drafts.ts"
 import { DraftStorage } from "../storage/DraftStorage.ts"
 
 /**
@@ -117,23 +118,6 @@ const draftTarget = (path: string): DraftTarget | undefined => {
   return { ref: segments[1].toLowerCase(), segments: segments.slice(2) }
 }
 
-interface DraftRow {
-  readonly id: string
-  readonly current_version_id: string | null
-}
-
-/** The fields a Page is served from, on a Version row (its index.html) or a `draft_pages` row. */
-interface PageRow {
-  readonly object_key: string
-  readonly has_inline_script: boolean | null
-}
-
-interface VersionRow extends PageRow {
-  readonly id: string
-  readonly version_number: number
-  readonly page_count: number | null
-}
-
 /**
  * Draft routes: `/d/<ref>`, `/d/<ref>/raw`, `/d/<ref>/v/<n>`, the same under
  * `v/<n>/`, and Page paths. Any other request answers upstream's 404 page,
@@ -146,24 +130,6 @@ export const ServeRoutes = HttpRouter.use(
   Effect.fn(function*(router) {
     const sql = yield* SqlClient.SqlClient
     const storage = yield* DraftStorage
-
-    /** `ref` is a Draft id or a Slug; the formats never overlap. Deleted and Disabled Drafts are not found. */
-    const findPublicDraftVersion = Effect.fn("findPublicDraftVersion")(
-      function*(ref: string, versionNumber: number | undefined) {
-        const [draft] = yield* sql<DraftRow>`
-          SELECT * FROM drafts
-          WHERE (id = ${ref} OR slug = ${ref}) AND deleted_at IS NULL AND disabled_at IS NULL
-          LIMIT 1
-        `
-        if (draft === undefined) return undefined
-        const [version] = versionNumber === undefined
-          ? yield* sql<VersionRow>`SELECT * FROM draft_versions WHERE id = ${draft.current_version_id} LIMIT 1`
-          : yield* sql<VersionRow>`
-              SELECT * FROM draft_versions WHERE draft_id = ${draft.id} AND version_number = ${versionNumber} LIMIT 1
-            `
-        return version === undefined ? undefined : { draft, version }
-      }
-    )
 
     /**
      * One Page with its headers: the Version row for index.html, or a
@@ -214,7 +180,9 @@ export const ServeRoutes = HttpRouter.use(
       const rawWithSlash = parts[0] === "raw" && parts.length === 2 && parts[1] === ""
       if (parts[0] === "raw" && (parts.length === 1 || rawWithSlash)) parts = [""]
 
-      const found = yield* findPublicDraftVersion(target.ref, versionNumber)
+      const found = yield* findPublicDraftVersion(target.ref, versionNumber).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql)
+      )
       if (found === undefined) return notFound
       const { draft, version } = found
 

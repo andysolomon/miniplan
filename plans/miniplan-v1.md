@@ -266,17 +266,25 @@ List, Favorite, download, delete and disable.
 
 ### Acceptance criteria
 
-- [ ] `postplan list` shows the Account's Drafts, Favorites first
-- [ ] `postplan download <url>` never overwrites, and the file uploads back to the same Draft
-- [ ] A deleted Draft returns 404; a Disabled Draft stops serving and keeps its row
-- [ ] Every route refuses another Account's Draft
+- [x] `postplan list` shows the Account's Drafts, Favorites first
+- [x] `postplan download <url>` never overwrites, and the file uploads back to the same Draft
+- [x] A deleted Draft returns 404; a Disabled Draft stops serving and keeps its row
+- [x] Every route refuses another Account's Draft
 
 ### Tasks
 
-- [ ] 7.1 `src/domain/drafts.ts`: the list query from `.upstream/package/src/drafts.js`, favorite, soft delete, disable.
-- [ ] 7.2 `src/http/api.ts`: `listDrafts`, `favorite`, `source`, `deleteDraft`, `disableDraft`.
-- [ ] 7.3 `src/http/serve.ts`: deleted and Disabled Drafts.
-- [ ] 7.4 `test/drafts.test.ts` with two Accounts; `list`, `favorite`, `unfavorite` and `download` steps in `e2e/run.mjs`.
+- [x] 7.1 `src/domain/drafts.ts`: the list query from `.upstream/package/src/drafts.js`, favorite, soft delete, disable.
+- [x] 7.2 `src/http/api.ts`: `listDrafts`, `favorite`, `source`, `deleteDraft`, `disableDraft`.
+- [x] 7.3 `src/http/serve.ts`: deleted and Disabled Drafts. Landed with Phase 5.
+- [x] 7.4 `test/drafts.test.ts` with two Accounts; `list`, `favorite`, `unfavorite` and `download` steps in `e2e/run.mjs`.
+
+### Found while porting
+
+- Serving already skipped deleted and Disabled Drafts, because Phase 5 ported `findPublicDraftVersion` whole. It moved to `src/domain/drafts.ts` so the source route can use it too.
+- `GET /api/drafts/:ref/source` needs no key, as upstream has it: Drafts are public. A key only sets `owned`, and a key that does not authenticate counts as none instead of answering 401.
+- A refused favorite says "Draft not found on your account."; delete and disable say "Draft not found.". Both are upstream's strings.
+- Disabling a Draft keeps it in `GET /api/drafts`, marked `disabled`. Deleting removes it and frees its Slug.
+- The CLI's `download` names the file `<id>-v<n>.html` and adds `-2` on the second run in the same folder.
 
 ---
 

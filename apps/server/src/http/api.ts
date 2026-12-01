@@ -6,9 +6,17 @@ import { type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { SqlClient } from "effect/sql"
 import { publicBaseUrl, uploadLimits } from "../config.ts"
-import { cleanText, defaultApiKeyName, mintApiKey, revokeApiKey } from "../domain/api-keys.ts"
+import { cleanText, defaultApiKeyName, findApiKeyByToken, mintApiKey, revokeApiKey } from "../domain/api-keys.ts"
 import { uploadCapabilities } from "../domain/capabilities.ts"
 import { checkReport, requestPages } from "../domain/check.ts"
+import {
+  defaultDisabledReason,
+  deleteDraft,
+  disableDraft,
+  draftSource,
+  listAccountDrafts,
+  setDraftFavorite
+} from "../domain/drafts.ts"
 import { getDraftPublicUrl, getDraftRawUrl, getDraftVersionUrl, getRequestBaseUrl } from "../domain/public-url.ts"
 import { normalizeSlug } from "../domain/slug.ts"
 import { slugRequestProblem, storeUpload, uploadFields, UploadRefused } from "../domain/uploads.ts"
@@ -180,8 +188,93 @@ export class UploadsGroup extends HttpApiGroup.make("uploads")
   .prefix("/api")
 {}
 
+/** One Draft of `GET /api/drafts`, as upstream's `listAccountDrafts` returns it. Timestamps are ISO strings. */
+const ListedDraft = Schema.Struct({
+  draftId: Schema.String,
+  slug: Schema.NullOr(Schema.String),
+  title: Schema.String,
+  description: Schema.NullOr(Schema.String),
+  repoOrg: Schema.NullOr(Schema.String),
+  repoName: Schema.NullOr(Schema.String),
+  repoHost: Schema.NullOr(Schema.String),
+  latestVersionNumber: Schema.NullOr(Schema.Number),
+  versionCount: Schema.Number,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  latestVersionAt: Schema.NullOr(Schema.String),
+  disabled: Schema.Boolean,
+  favorite: Schema.Boolean,
+  publicUrl: Schema.String,
+  rawUrl: Schema.String
+})
+
+/** Upstream reads `req.body?.favorite` and answers 400 unless it is a boolean, so the handler checks the type. */
+const FavoritePayload = [Schema.Struct({ favorite: Schema.optional(Schema.Unknown) }), Schema.Null] as const
+
+/** Upstream reads `req.body?.reason`; anything but a non-empty string gets the default reason. */
+const DisablePayload = [Schema.Struct({ reason: Schema.optional(Schema.Unknown) }), Schema.Null] as const
+
+/**
+ * Draft management, read by `postplan list`, `favorite` and `unfavorite`.
+ * Delete and disable have no CLI command in 0.0.6. A Draft of another
+ * Account answers 404, as a missing one does.
+ */
+export class DraftsGroup extends HttpApiGroup.make("drafts")
+  .add(
+    HttpApiEndpoint.get("listDrafts", "/drafts", {
+      success: Schema.Struct({ ok: Schema.Literal(true), drafts: Schema.Array(ListedDraft) }),
+      error: InternalServerError
+    }),
+    HttpApiEndpoint.delete("deleteDraft", "/drafts/:draftId", {
+      params: { draftId: Schema.String },
+      success: Ok,
+      error: [NotFound, InternalServerError]
+    }),
+    HttpApiEndpoint.post("disableDraft", "/drafts/:draftId/disable", {
+      params: { draftId: Schema.String },
+      payload: DisablePayload,
+      success: Ok,
+      error: [NotFound, InternalServerError]
+    }),
+    HttpApiEndpoint.post("favoriteDraft", "/drafts/:ref/favorite", {
+      params: { ref: Schema.String },
+      payload: FavoritePayload,
+      success: Schema.Struct({ ok: Schema.Literal(true), draftId: Schema.String, favorite: Schema.Boolean }),
+      error: [BadRequest, NotFound, InternalServerError]
+    })
+  )
+  .middleware(Authorization)
+  .prefix("/api")
+{}
+
+/**
+ * `GET /api/drafts/:ref/source`, read by `postplan download`. Drafts are
+ * public, so it needs no key; a key only decides `owned`, whether the caller
+ * can upload edits back to the same Draft.
+ */
+export class DraftSourceGroup extends HttpApiGroup.make("draftSource")
+  .add(
+    HttpApiEndpoint.get("draftSource", "/drafts/:ref/source", {
+      params: { ref: Schema.String },
+      success: Schema.Struct({
+        ok: Schema.Literal(true),
+        draftId: Schema.String,
+        slug: Schema.NullOr(Schema.String),
+        title: Schema.String,
+        versionNumber: Schema.Number,
+        owned: Schema.Boolean,
+        pages: Schema.Array(Schema.Struct({ path: Schema.String, html: Schema.String }))
+      }),
+      error: [NotFound, InternalServerError]
+    })
+  )
+  .prefix("/api")
+{}
+
 /** Postplan's JSON API, as far as miniplan has ported it. */
-export class Api extends HttpApi.make("miniplan").add(ApiKeysGroup).add(UploadsGroup) {}
+export class Api extends HttpApi.make("miniplan").add(ApiKeysGroup).add(UploadsGroup).add(DraftsGroup).add(
+  DraftSourceGroup
+) {}
 
 const ApiKeysHandlers = HttpApiBuilder.group(
   Api,
@@ -318,8 +411,105 @@ const UploadsHandlers = HttpApiBuilder.group(
   })
 )
 
+/** Upstream's `optionalAuth`: the Account behind a Bearer header, or `undefined` for none or a key that does not authenticate. */
+const optionalAccountId = Effect.fn("optionalAccountId")(function*(request: HttpServerRequest.HttpServerRequest) {
+  const match = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? "")
+  if (match === null) return undefined
+  const token = match[1]!.trim()
+  if (token === "") return undefined
+  return (yield* findApiKeyByToken(token))?.accountId
+})
+
+const DraftsHandlers = HttpApiBuilder.group(
+  Api,
+  "drafts",
+  Effect.fn(function*(handlers) {
+    const sql = yield* SqlClient.SqlClient
+    const baseUrl = Option.getOrUndefined(yield* publicBaseUrl)
+    const withSql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      Effect.provideService(effect, SqlClient.SqlClient, sql)
+    const draftNotFound = () => new NotFound({ error: "Draft not found." })
+
+    return handlers
+      .handleRaw(
+        "listDrafts",
+        Effect.fn(function*({ request }) {
+          const key = yield* CurrentApiKey
+          const rows = yield* listAccountDrafts(key.accountId).pipe(withSql, internal)
+          const base = { publicBaseUrl: baseUrl, requestBaseUrl: getRequestBaseUrl(request.headers) }
+          const drafts = rows.map((draft) => ({
+            ...draft,
+            publicUrl: getDraftPublicUrl(draft.slug || draft.draftId, base),
+            rawUrl: getDraftRawUrl(draft.slug || draft.draftId, base)
+          }))
+          return HttpServerResponse.jsonUnsafe({ ok: true, drafts })
+        })
+      )
+      .handle(
+        "deleteDraft",
+        Effect.fn(function*({ params }) {
+          const key = yield* CurrentApiKey
+          const deleted = yield* deleteDraft(key.accountId, params.draftId).pipe(withSql, internal)
+          if (!deleted) return yield* draftNotFound()
+          return { ok: true as const }
+        })
+      )
+      .handle(
+        "disableDraft",
+        Effect.fn(function*({ params, payload }) {
+          const key = yield* CurrentApiKey
+          const reason = cleanText(payload?.reason) ?? defaultDisabledReason
+          const disabled = yield* disableDraft(key.accountId, params.draftId, reason).pipe(withSql, internal)
+          if (!disabled) return yield* draftNotFound()
+          return { ok: true as const }
+        })
+      )
+      .handle(
+        "favoriteDraft",
+        Effect.fn(function*({ params, payload }) {
+          const key = yield* CurrentApiKey
+          const favorite = payload?.favorite
+          if (typeof favorite !== "boolean") {
+            return yield* new BadRequest({ error: "favorite must be true or false." })
+          }
+          const draftId = yield* setDraftFavorite(key.accountId, params.ref.toLowerCase(), favorite).pipe(
+            withSql,
+            internal
+          )
+          if (draftId === undefined) return yield* new NotFound({ error: "Draft not found on your account." })
+          return { ok: true as const, draftId, favorite }
+        })
+      )
+  })
+)
+
+const DraftSourceHandlers = HttpApiBuilder.group(
+  Api,
+  "draftSource",
+  Effect.fn(function*(handlers) {
+    const sql = yield* SqlClient.SqlClient
+    const storage = yield* DraftStorage
+
+    return handlers.handleRaw(
+      "draftSource",
+      Effect.fn(function*({ params, request }) {
+        const source = yield* Effect.gen(function*() {
+          const accountId = yield* optionalAccountId(request)
+          return yield* draftSource(params.ref.toLowerCase(), accountId)
+        }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(DraftStorage, storage),
+          internal
+        )
+        if (source === undefined) return yield* new NotFound({ error: "Draft not found." })
+        return HttpServerResponse.jsonUnsafe(source)
+      })
+    )
+  })
+)
+
 /** The API's routes, with handlers and the Bearer middleware. Needs `SqlClient` and `DraftStorage`. */
 export const ApiRoutes = HttpApiBuilder.layer(Api).pipe(
-  Layer.provide([ApiKeysHandlers, UploadsHandlers]),
+  Layer.provide([ApiKeysHandlers, UploadsHandlers, DraftsHandlers, DraftSourceHandlers]),
   Layer.provide([AuthorizationLive, UploadAuthorizationLive])
 )
