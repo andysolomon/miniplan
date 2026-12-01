@@ -15,7 +15,7 @@
 // Steps that look inside the database use kubectl against the kind cluster
 // named in scripts/app.env.
 import { execFile } from "node:child_process"
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -250,7 +250,7 @@ const steps = [
     expect(result.stdout.includes(url), `login did not print ${url}`, output(result))
     expect(result.code === 1, "login did not exit 1", output(result))
     expect(result.stderr.trim() === "No key entered. Nothing saved.", "login did not fail cleanly", output(result))
-    expect(!readdirSync(home).includes(".postplan"), "login saved credentials in the temporary HOME")
+    expect(!existsSync(join(home, ".postplan/credentials.json")), "login saved credentials in the temporary HOME")
     const page = await fetch(url, { signal: AbortSignal.timeout(30_000) })
     const text = await page.text()
     expect(page.status === 503, `${url} answered ${page.status}`)
@@ -487,9 +487,11 @@ const steps = [
     const serverPod = await kubectl("get", "pod", "-l", server, "-o", "jsonpath={.items[0].metadata.name}")
     await kubectl("delete", "pod", serverPod, "postgres-0", "garage-0", "--wait=true")
 
+    // The StatefulSets may not have made the new pods yet; waiting on a missing pod fails at once.
+    await kubectl("wait", "--for=create", "pod/postgres-0", "pod/garage-0", "--timeout=60s")
     await kubectl("wait", "--for=condition=Ready", "pod/postgres-0", "pod/garage-0", "--timeout=180s")
     await kubectl("wait", "--for=condition=Ready", "pod", "-l", server, "--timeout=180s")
-    await waitFor("/readyz", 120, async () => (await fetch(`${apiUrl}/readyz`)).status === 200)
+    await waitFor("/readyz", 120, async () => (await fetch(`${apiUrl}/readyz`, { signal: AbortSignal.timeout(5000) })).status === 200)
     const after = await uids()
     expect(after.length >= 3 && after.every((uid) => !before.has(uid)), "a pod survived the deletion", after.join(" "))
 

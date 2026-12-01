@@ -44,7 +44,7 @@ const webPage = (title: string, body: string) =>
 </html>`
 
 /** Upstream's `requireConfigured` message, word for word. */
-export const webSignInUnavailable =
+const webSignInUnavailable =
   "Web sign-in is not configured on this deployment (POSTPLAN_SESSION_SECRET / POSTPLAN_PUBLIC_BASE_URL)."
 
 /** Upstream's `renderAuthError` with that message. */
@@ -110,7 +110,7 @@ const homePage = (baseUrl: string) =>
   <main class="home">
     <h1>miniplan</h1>
     <p>A Postplan-compatible draft service, running in a local kind cluster.</p>
-    <pre>POSTPLAN_API_URL=${escapeHtml(baseUrl)} npx postplan@0.0.6 upload ./plan.html</pre>
+    <pre>POSTPLAN_API_URL=${escapeHtml(baseUrl)} POSTPLAN_API_KEY=&lt;key&gt; npx postplan@0.0.6 upload ./plan.html</pre>
     <p>Setup, commands and what is deferred: <a href="https://github.com/andysolomon/miniplan#readme">README</a></p>
     <p>Health: <a href="/healthz">/healthz</a></p>
     <p>Public base URL: ${escapeHtml(baseUrl)}</p>

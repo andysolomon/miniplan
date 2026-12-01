@@ -2,9 +2,12 @@ import { assert, layer } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { describe } from "vitest"
-import { webSignInUnavailable } from "../src/http/web.ts"
 import { hasTestDatabase } from "./helpers/database.ts"
 import { memoryStorage, testServer } from "./helpers/server.ts"
+
+/** Upstream's `requireConfigured` message, copied from `.upstream/package/src/web.js`. */
+const webSignInUnavailable =
+  "Web sign-in is not configured on this deployment (POSTPLAN_SESSION_SECRET / POSTPLAN_PUBLIC_BASE_URL)."
 
 const { layer: TestServer } = testServer(memoryStorage().layer)
 
@@ -23,6 +26,8 @@ describe.skipIf(!hasTestDatabase)("web routes and the home page", () => {
         assert.match(headers["content-type"] ?? "", /^text\/html/)
         assert.include(text, "<h1>miniplan</h1>")
         assert.include(text, "href=\"https://github.com/andysolomon/miniplan#readme\"")
+        // No base URL is configured here, so the page names the address the request came in on.
+        assert.match(text, /<pre>POSTPLAN_API_URL=http:\/\/[^ <]+:\d+ POSTPLAN_API_KEY=&lt;key&gt; npx postplan@0\.0\.6 upload/)
         assert.strictEqual(headers["cache-control"], "no-store")
       }))
 
@@ -46,6 +51,7 @@ describe.skipIf(!hasTestDatabase)("web routes and the home page", () => {
           assert.match(headers["content-type"] ?? "", /^text\/html/)
           assert.include(text, "<h1>Sign-in problem</h1>")
           assert.include(text, webSignInUnavailable)
+          assert.include(text, "<a class=\"button\" href=\"/auth/sign-in\">Try again</a>")
         }))
     }
 
@@ -54,7 +60,7 @@ describe.skipIf(!hasTestDatabase)("web routes and the home page", () => {
         const { headers, status } = yield* send("POST", "/auth/sign-out")
         assert.strictEqual(status, 302)
         assert.strictEqual(headers["location"], "/")
-        assert.match(headers["set-cookie"] ?? "", /^postplan_session=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0/)
+        assert.match(headers["set-cookie"] ?? "", /^postplan_session=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0; Secure$/)
       }))
 
     it.effect("a web path with the wrong method falls through to the Draft 404 page", () =>

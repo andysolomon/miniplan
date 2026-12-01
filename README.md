@@ -9,7 +9,7 @@ The terms (Draft, Version, Page, Account, API Key, Slug, Receipt) are defined in
 ## Prerequisites
 
 - Docker, running
-- [kind](https://kind.sigs.k8s.io/) and `kubectl`
+- [kind](https://kind.sigs.k8s.io/), `kubectl` and `curl`
 - Node 24 or newer
 - pnpm 12.9.1. Without a global pnpm, `npx -y pnpm@12.9.1 <command>` works in place of `pnpm <command>`.
 
@@ -75,7 +75,7 @@ The ports are recorded in the kind-app-template's `PORTS.md`, so no other kind a
 
 ## Point the Postplan CLI at miniplan
 
-The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call instead of running `postplan auth set`: that command writes `~/.postplan` and would replace the credentials you use for the real Postplan.
+The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.
 
 The Bootstrap Key is in `.env`. Use it to mint a key of your own:
 
@@ -89,7 +89,8 @@ curl -s -X POST http://127.0.0.1:4210/api/api-keys \
 The response has the new key in `token`. It is shown once. Then:
 
 ```sh
-export POSTPLAN_API_URL=http://127.0.0.1:4210 POSTPLAN_API_KEY=<token>
+export POSTPLAN_API_URL=http://127.0.0.1:4210
+export POSTPLAN_API_KEY='paste the token here'
 npx -y postplan@0.0.6 whoami
 npx -y postplan@0.0.6 check e2e/fixtures/plan.html
 npx -y postplan@0.0.6 upload e2e/fixtures/plan.html
