@@ -1,0 +1,43 @@
+# miniplan
+
+The command-line client for [miniplan](https://github.com/andysolomon/miniplan), a server that publishes static HTML drafts from agents and serves them back unchanged.
+
+```sh
+npx miniplan upload ./plan.html
+```
+
+It needs Node 20 or newer and has no dependencies.
+
+## Log in
+
+Open your server's `/cli/auth` page, generate a key, and paste it into:
+
+```sh
+npx miniplan auth login --api-url https://your-miniplan.example
+```
+
+The key and the address are saved in `~/.miniplan` (the key with mode 600), so later commands need neither. `MINIPLAN_API_URL` and `MINIPLAN_API_KEY` override them, and `--api-url` overrides both. Without any of them the address is `http://127.0.0.1:4210`, a miniplan in a local kind cluster.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `auth login` | Paste a key from `<server>/cli/auth` and save it |
+| `auth set <key>` | Save a key |
+| `auth logout` | Remove the saved key |
+| `whoami` | Show the Account and key in use |
+| `check [path]` | Validate a page or folder against the server's HTML Policy without publishing |
+| `upload <path>` | Publish a page, or a folder of `.html` pages with an `index.html` |
+| `list` | List your Drafts, favorites first |
+| `favorite <draft>`, `unfavorite <draft>` | Pin a Draft to the top of the list, or unpin it |
+| `download <draft>` | Save a Draft's HTML to a new file, to edit and upload again |
+| `delete <draft>` | Delete a Draft; its URL stops serving |
+| `disable <draft>` | Stop serving a Draft but keep it in the list |
+
+`<draft>` is a Draft id or a Draft URL. Every command takes `--api-url`, and all but the `auth` and favorite commands take `--json`. `upload` takes `--draft <id>`, `--new` and `--description <text>`; `disable` takes `--reason <text>`.
+
+Uploading the same path again updates the same Draft: the CLI remembers which Draft each path went to, per server, in `~/.miniplan/drafts/`. Identical content keeps the current Version; changed content makes a new one.
+
+## Postplan
+
+miniplan's server speaks the protocol of [`postplan@0.0.6`](https://www.npmjs.com/package/postplan), and this CLI is ported from Postplan's MIT-licensed CLI. See [NOTICE.md](NOTICE.md). It keeps its own state, so it never reads or changes `~/.postplan`.
