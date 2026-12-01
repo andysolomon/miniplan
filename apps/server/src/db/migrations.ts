@@ -1,6 +1,4 @@
 import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
-import * as Schedule from "effect/Schedule"
 import { Migrator, SqlClient } from "effect/sql"
 import initial from "./migrations/0001_initial.ts"
 
@@ -35,23 +33,3 @@ export const currentMigration = Effect.gen(function*() {
   `
   return row?.version ?? null
 })
-
-/**
- * Runs the migrations in the background once the server is up, retrying
- * every two seconds until Postgres answers. The server keeps answering
- * `/livez` meanwhile, and `/readyz` stays 503 until the newest migration is in.
- */
-export const MigrateOnStart = Layer.effectDiscard(
-  runMigrations.pipe(
-    Effect.tapError((error) => Effect.logWarning("migrations failed, retrying", error)),
-    Effect.retry(Schedule.spaced("2 seconds")),
-    Effect.tap((applied) =>
-      Effect.logInfo(
-        applied.length === 0
-          ? "migrations: up to date"
-          : `migrations: applied ${applied.map(([id, name]) => `${id}_${name}`).join(", ")}`
-      )
-    ),
-    Effect.forkScoped
-  )
-)

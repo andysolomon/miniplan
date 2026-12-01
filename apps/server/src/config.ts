@@ -25,3 +25,9 @@ export const storageOptions = Config.all({
   secretAccessKey: Config.Redacted("AWS_SECRET_ACCESS_KEY"),
   forcePathStyle: Config.Boolean("AWS_S3_FORCE_PATH_STYLE").pipe(Config.withDefault(true))
 })
+
+/**
+ * The Bootstrap Key, inserted at start. Optional, as upstream has it: without
+ * it the server runs, and no key can authenticate until one is inserted.
+ */
+export const bootstrapApiKey = Config.Redacted("POSTPLAN_BOOTSTRAP_API_KEY").pipe(Config.option)

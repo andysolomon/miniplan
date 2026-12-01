@@ -14,7 +14,7 @@ import { postgresHost } from './postgres.ts'
  * after the Secret exists.
  */
 export interface ResolvedSecrets {
-  /** `DATABASE_URL`, the S3 key pair and any opted-in `secretKeys`, for the server. */
+  /** `DATABASE_URL`, the S3 key pair, the Bootstrap Key and any opted-in `secretKeys`, for the server. */
   readonly appSecretName: Input<string>
   /** `POSTGRES_PASSWORD`, for the Postgres pod. */
   readonly postgresSecretName: Input<string>
@@ -46,6 +46,7 @@ export const provideSecrets = (
     const accessKeyId = yield* required('AWS_ACCESS_KEY_ID')
     const secretAccessKey = yield* required('AWS_SECRET_ACCESS_KEY')
     const rpcSecret = yield* required('GARAGE_RPC_SECRET')
+    const bootstrapApiKey = yield* required('POSTPLAN_BOOTSTRAP_API_KEY')
 
     const { user, database } = config.postgres
     const databaseUrl = Redacted.make(
@@ -75,6 +76,7 @@ export const provideSecrets = (
       DATABASE_URL: databaseUrl,
       AWS_ACCESS_KEY_ID: accessKeyId,
       AWS_SECRET_ACCESS_KEY: secretAccessKey,
+      POSTPLAN_BOOTSTRAP_API_KEY: bootstrapApiKey,
     })
 
     const names = {

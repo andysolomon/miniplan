@@ -20,13 +20,13 @@ On completion, move this file and the plan to docs/archive/.
     [x] 2.6 - DraftStorage service, S3 and memory layers
     [x] 2.7 - /livez for probes, health checks reach database and bucket
     [x] 2.8 - Per-file test databases, test-db script, pod-restart checks
-[ ] 3.0 - Phase 3 - API Key auth (#4, W-000003)
-    [ ] 3.1 - Ids and hashing
-    [ ] 3.2 - API Key domain and Bootstrap Key
-    [ ] 3.3 - Bearer middleware
-    [ ] 3.4 - me, create key, revoke key routes
-    [ ] 3.5 - Auth integration tests
-    [ ] 3.6 - e2e runner with temporary HOME, whoami step
+[x] 3.0 - Phase 3 - API Key auth (#4, W-000003)
+    [x] 3.1 - Ids and hashing
+    [x] 3.2 - API Key domain and Bootstrap Key
+    [x] 3.3 - Bearer middleware
+    [x] 3.4 - me, create key, revoke key routes
+    [x] 3.5 - Auth integration tests
+    [x] 3.6 - e2e runner with temporary HOME, whoami step
 [ ] 4.0 - Phase 4 - Check (#5, W-000004)
     [ ] 4.1 - HTML Policy port
     [ ] 4.2 - Table-driven policy tests
