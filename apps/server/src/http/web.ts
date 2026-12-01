@@ -127,8 +127,13 @@ const pageHeader = `
     </header>
   `
 
-/** The commands a page shows, naming the address Drafts are opened at. */
-const loginCommand = (baseUrl: string) => `npx miniplan auth login --api-url ${baseUrl}`
+/**
+ * The command a page shows, naming the address Drafts are opened at. It is
+ * the Postplan CLI with environment variables until `miniplan` is on npm
+ * (#27): `postplan auth login` would replace the real Postplan credentials.
+ */
+const uploadCommand = (baseUrl: string, key: string) =>
+  `POSTPLAN_API_URL=${baseUrl} POSTPLAN_API_KEY=${key} npx postplan@0.0.6 upload ./plan.html`
 
 /** Upstream's `renderCliAuth`, for the Bootstrap Account. */
 const cliAuthPage = (baseUrl: string, keys: ReadonlyArray<ListedApiKey>) => {
@@ -148,7 +153,7 @@ const cliAuthPage = (baseUrl: string, keys: ReadonlyArray<ListedApiKey>) => {
     `
       <main class="narrow">
         <h1>Connect your CLI</h1>
-        <p class="muted">Run <code>${escapeHtml(loginCommand(baseUrl))}</code>, generate a key, then paste it into the waiting prompt.</p>
+        <p class="muted">Generate a key, then pass it to the CLI: <code>${escapeHtml(uploadCommand(baseUrl, "<key>"))}</code></p>
         <form method="post" action="/cli/auth/keys">
           <button class="button" type="submit">Generate a new API key</button>
         </form>
@@ -179,9 +184,7 @@ const newKeyPage = (baseUrl: string, token: string, keyName: string) =>
           <code id="key">${escapeHtml(token)}</code>
           <button class="button" id="copy" type="button">Copy</button>
         </div>
-        <p class="muted small">Terminal: <code>${escapeHtml(loginCommand(baseUrl))}</code>, or <code>npx miniplan auth set &lt;key&gt; --api-url ${
-      escapeHtml(baseUrl)
-    }</code>.</p>
+        <p class="muted small">Terminal: <code>${escapeHtml(uploadCommand(baseUrl, token))}</code></p>
         <p class="small"><a href="/cli/auth">Back to CLI setup</a></p>
         <script>
           document.getElementById("copy").addEventListener("click", async () => {
@@ -196,33 +199,51 @@ const newKeyPage = (baseUrl: string, token: string, keyName: string) =>
 
 const forbidden = HttpServerResponse.text("Cross-site request refused.", { status: 403 })
 
+const hostOf = (url: string): string | undefined => {
+  try {
+    return new URL(url).host
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * The key page has no session cookie to protect it, so a POST from another
- * site is refused: an `Origin` must name this server, and a browser's
- * `Sec-Fetch-Site: cross-site` is refused outright. A request with neither
- * header, such as curl, is not a browser and is allowed.
+ * The hosts the key page answers on: loopback, and the host of the
+ * configured base URL. A `Host` outside this list is a DNS rebinding attempt
+ * (a hostile name pointed at 127.0.0.1) or a proxy nobody configured.
+ */
+export const isTrustedHost = (host: string | undefined, configuredBase: string | undefined): boolean => {
+  if (host === undefined) return false
+  const name = hostOf(`http://${host}`)
+  if (name === undefined) return false
+  const bare = name.replace(/:\d+$/, "")
+  if (bare === "127.0.0.1" || bare === "localhost" || bare === "[::1]") return true
+  return configuredBase !== undefined && name === hostOf(configuredBase)
+}
+
+/**
+ * The key page has no session cookie to protect it. A request must come in
+ * on a trusted host; a browser's `Sec-Fetch-Site: cross-site` is refused; and
+ * an `Origin`, when sent, must be a trusted host too. A request with no
+ * `Origin`, such as curl, is not a browser and is allowed.
  */
 export const isSameOrigin = (
   headers: Readonly<Record<string, string | undefined>>,
   configuredBase: string | undefined
 ): boolean => {
+  if (!isTrustedHost(headers["host"], configuredBase)) return false
   if (headers["sec-fetch-site"] === "cross-site") return false
   const origin = headers["origin"]
   if (origin === undefined) return true
-  let host: string
-  try {
-    host = new URL(origin).host
-  } catch {
-    return false
-  }
-  if (host === headers["host"]) return true
-  if (configuredBase === undefined) return false
-  try {
-    return host === new URL(configuredBase).host
-  } catch {
-    return false
-  }
+  const host = hostOf(origin)
+  return host !== undefined && isTrustedHost(host, configuredBase)
 }
+
+/** No other site may frame the key page and trick a click on Revoke. */
+const noFraming = HttpServerResponse.setHeaders({
+  "content-security-policy": "frame-ancestors 'none'",
+  "x-frame-options": "DENY"
+})
 
 /**
  * The home page: what upstream's `renderHome` shows, naming miniplan and its
@@ -249,8 +270,8 @@ const homePage = (baseUrl: string, keyPageOpen: boolean) =>
 <body>
   <main class="home">
     <h1>miniplan</h1>
-    <p>Static HTML draft publishing for agents, on our own server.</p>
-    <pre>npx miniplan upload ./plan.html</pre>
+    <p>Static HTML draft publishing for agents, on our own server. Any Postplan 0.0.6 client works against it.</p>
+    <pre>${escapeHtml(uploadCommand(baseUrl, "<key>"))}</pre>
     <p>${keyPageOpen ? "<a href=\"/cli/auth\">CLI setup</a> · " : ""}<a href="https://github.com/andysolomon/miniplan#readme">README</a></p>
     <p>Health: <a href="/healthz">/healthz</a></p>
     <p>Public base URL: ${escapeHtml(baseUrl)}</p>
@@ -260,6 +281,8 @@ const homePage = (baseUrl: string, keyPageOpen: boolean) =>
 
 const html = (body: string) => HttpServerResponse.text(body, { contentType: htmlType })
 
+const serverError = HttpServerResponse.text("Internal server error.", { status: 500 })
+
 export const WebRoutes = HttpRouter.use(
   Effect.fn(function*(router) {
     const sql = yield* SqlClient.SqlClient
@@ -268,14 +291,20 @@ export const WebRoutes = HttpRouter.use(
     const baseUrlOf = (request: HttpServerRequest.HttpServerRequest) =>
       configuredBase ?? getRequestBaseUrl(request.headers)
     const withSql = Effect.provideService(SqlClient.SqlClient, sql)
-    const internal = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    // Typed failures (the database) become a 500; an interrupt, such as a
+    // client hanging up, is left alone.
+    const internal = <A extends HttpServerResponse.HttpServerResponse, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
-        Effect.catchCause((cause) =>
-          Effect.logError("the key page failed", cause).pipe(
-            Effect.as(HttpServerResponse.text("Internal server error.", { status: 500 }))
-          )
-        )
+        Effect.catch((error) => Effect.logError("the key page failed", error).pipe(Effect.as(serverError))),
+        Effect.map(noFraming)
       )
+    const guarded = <E, R>(
+      request: HttpServerRequest.HttpServerRequest,
+      check: (headers: Readonly<Record<string, string | undefined>>, base: string | undefined) => boolean,
+      handle: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) => check(request.headers, configuredBase) ? internal(handle) : Effect.succeed(noFraming(forbidden))
+    const trustedHost = (headers: Readonly<Record<string, string | undefined>>, base: string | undefined) =>
+      isTrustedHost(headers["host"], base)
 
     yield* router.add("GET", "/", (request) => Effect.succeed(html(homePage(baseUrlOf(request), keyPageOpen))))
 
@@ -286,31 +315,37 @@ export const WebRoutes = HttpRouter.use(
 
     if (keyPageOpen) {
       yield* router.add("GET", "/cli/auth", (request) =>
-        listApiKeys(bootstrapAccountId).pipe(
-          Effect.map((keys) => html(cliAuthPage(baseUrlOf(request), keys))),
-          withSql,
-          internal
+        guarded(
+          request,
+          trustedHost,
+          listApiKeys(bootstrapAccountId).pipe(
+            Effect.map((keys) => html(cliAuthPage(baseUrlOf(request), keys))),
+            withSql
+          )
         ))
 
-      yield* router.add("POST", "/cli/auth/keys", (request) => {
-        if (!isSameOrigin(request.headers, configuredBase)) return Effect.succeed(forbidden)
-        const keyName = `CLI · ${new Date().toISOString().slice(0, 10)}`
-        return mintApiKey(bootstrapAccountId, keyName).pipe(
-          Effect.map((minted) => html(newKeyPage(baseUrlOf(request), minted.token, minted.name))),
-          withSql,
-          internal
-        )
-      })
+      yield* router.add("POST", "/cli/auth/keys", (request) =>
+        guarded(
+          request,
+          isSameOrigin,
+          mintApiKey(bootstrapAccountId, `CLI · ${new Date().toISOString().slice(0, 10)}`).pipe(
+            Effect.map((minted) => html(newKeyPage(baseUrlOf(request), minted.token, minted.name))),
+            withSql
+          )
+        ))
 
       yield* router.add("POST", "/cli/auth/keys/:apiKeyId/revoke", (request) =>
-        Effect.gen(function*() {
-          if (!isSameOrigin(request.headers, configuredBase)) return forbidden
-          const { apiKeyId } = yield* HttpRouter.params
-          if (apiKeyId !== undefined && apiKeyId !== bootstrapApiKeyId) {
-            yield* revokeApiKey(bootstrapAccountId, apiKeyId)
-          }
-          return HttpServerResponse.redirect("/cli/auth", { status: 302 })
-        }).pipe(withSql, internal))
+        guarded(
+          request,
+          isSameOrigin,
+          Effect.gen(function*() {
+            const { apiKeyId } = yield* HttpRouter.params
+            if (apiKeyId !== undefined && apiKeyId !== bootstrapApiKeyId) {
+              yield* revokeApiKey(bootstrapAccountId, apiKeyId)
+            }
+            return HttpServerResponse.redirect("/cli/auth", { status: 302 })
+          }).pipe(withSql)
+        ))
     }
 
     yield* router.add(

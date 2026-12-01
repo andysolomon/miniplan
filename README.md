@@ -89,7 +89,7 @@ The address is reachable from your tailnet only. `tailscale serve --https=8477 o
 
 The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.
 
-Get a key from the "Connect your CLI" page at http://127.0.0.1:4210/cli/auth: press "Generate a new API key" and copy it. Revoke keys on the same page. The page has no sign-in, so it is switched on only in the local cluster (`MINIPLAN_KEY_PAGE: 'open'` in `infra/app.config.ts`), which only you can reach. It acts as the Bootstrap Account.
+Get a key from the "Connect your CLI" page at http://127.0.0.1:4210/cli/auth: press "Generate a new API key" and copy it. Revoke keys on the same page. The page has no sign-in and acts as the Bootstrap Account, so anyone who can reach it can make a key. It is switched on with `keyPage: true` in `infra/app.config.ts`, and only while `publish` is `"none"`: then it is reachable on loopback, and on your tailnet if you set up `tailscale serve` as below. It answers only on loopback and the `POSTPLAN_PUBLIC_BASE_URL` host, and refuses cross-site requests.
 
 Or mint one with the Bootstrap Key from `.env`:
 

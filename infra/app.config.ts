@@ -12,6 +12,9 @@
  * `postgres` and `garage` size the two stores. Memory requests stay small
  * because the machine is short on memory; limits leave headroom for bursts.
  *
+ * `keyPage` switches on the "Connect your CLI" page (MINIPLAN_KEY_PAGE=open),
+ * only while `publish` is "none", so the page is never behind a tunnel.
+ *
  * `publish`:
  *   "none"  — loopback only, http://127.0.0.1:<hostPort>
  *   "quick" — Cloudflare quick tunnel (new hostname whenever the tunnel pod starts)
@@ -32,6 +35,11 @@ export interface AppConfig {
   readonly strategy: RolloutStrategy
   readonly publish: PublishMode
   readonly env: Readonly<Record<string, string>>
+  /**
+   * The "Connect your CLI" page, which mints keys with no sign-in. Honoured
+   * only while `publish` is `"none"`: a tunnel would put it on the internet.
+   */
+  readonly keyPage: boolean
   /** Extra `.env` keys copied into the server's Secret. Credentials are added by secrets.ts. */
   readonly secretKeys: readonly string[]
   readonly resources: Resources
@@ -67,9 +75,8 @@ export const appConfig = {
   replicas: 1,
   strategy: 'Recreate',
   publish: 'none',
-  // The "Connect your CLI" page mints keys with no sign-in. The cluster is
-  // reached on loopback or the owner's tailnet only, so it is switched on here.
-  env: { MINIPLAN_KEY_PAGE: 'open' },
+  env: {},
+  keyPage: true,
   secretKeys: [] as readonly string[],
   resources: {
     requests: { cpu: '50m', memory: '64Mi' },

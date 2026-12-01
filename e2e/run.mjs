@@ -263,8 +263,17 @@ const steps = [
     expect(login.stdout.includes("Logged in as Bootstrap Account"), "login did not name the Account", output(login))
     const whoami = await postplan(["whoami"], { apiKey: token })
     expect(whoami.code === 0 && whoami.stdout.includes("Account: Bootstrap Account"), "whoami rejected the key", output(whoami))
-    // Remove the credentials login saved, so later steps use only their own key.
+    // Remove the credentials login saved, so later steps use only their own key,
+    // and revoke the key from the page, so runs do not pile keys up.
     rmSync(join(home, ".postplan/credentials.json"), { force: true })
+    const me = await api("GET", "/api/me", { apiKey: token })
+    const revoked = await fetch(`${apiUrl}/cli/auth/keys/${me.body.apiKeyId}/revoke`, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(30_000)
+    })
+    expect(revoked.status === 302, `revoking from the page answered ${revoked.status}`)
+    expect((await api("GET", "/api/me", { apiKey: token })).status === 401, "the revoked key still works")
   }],
   ["a cross-site POST to the key page is refused", async () => {
     const response = await fetch(`${apiUrl}/cli/auth/keys`, {

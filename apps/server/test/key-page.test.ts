@@ -2,7 +2,7 @@ import { assert, describe as unitDescribe, it as unitIt, layer } from "@effect/v
 import * as Effect from "effect/Effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { describe } from "vitest"
-import { isSameOrigin } from "../src/http/web.ts"
+import { isSameOrigin, isTrustedHost } from "../src/http/web.ts"
 import { hasTestDatabase } from "./helpers/database.ts"
 import { memoryStorage, testServer } from "./helpers/server.ts"
 
@@ -32,7 +32,9 @@ describe.skipIf(!hasTestDatabase)("the key page, switched on", () => {
         assert.match(headers["content-type"] ?? "", /^text\/html/)
         assert.include(text, "<h1>Connect your CLI</h1>")
         assert.include(text, "<form method=\"post\" action=\"/cli/auth/keys\">")
-        assert.include(text, "npx miniplan auth login --api-url http://")
+        assert.match(text, /POSTPLAN_API_URL=http:\/\/[^ <]+ POSTPLAN_API_KEY=&lt;key&gt; npx postplan@0\.0\.6 upload/)
+        assert.strictEqual(headers["content-security-policy"], "frame-ancestors 'none'")
+        assert.strictEqual(headers["x-frame-options"], "DENY")
         assert.notInclude(text, "key_bootstrap")
         assert.notInclude(text, "Active keys")
       }))
@@ -48,6 +50,7 @@ describe.skipIf(!hasTestDatabase)("the key page, switched on", () => {
         const minted = yield* send("POST", "/cli/auth/keys")
         assert.strictEqual(minted.status, 200)
         assert.include(minted.text, "<h1>Your new API key</h1>")
+        assert.strictEqual(minted.headers["x-frame-options"], "DENY")
         const token = tokenOf(minted.text)
         assert.match(token ?? "", /^pp_[A-Za-z0-9_-]{43}$/)
 
@@ -60,6 +63,12 @@ describe.skipIf(!hasTestDatabase)("the key page, switched on", () => {
         assert.include(listed.text, "Active keys")
         assert.include(listed.text, `action="/cli/auth/keys/${before.body.apiKeyId}/revoke"`)
         assert.notInclude(listed.text, token!)
+
+        const crossSite = yield* send("POST", `/cli/auth/keys/${before.body.apiKeyId}/revoke`, {
+          origin: "https://evil.example"
+        })
+        assert.strictEqual(crossSite.status, 403)
+        assert.strictEqual((yield* me(token!)).status, 200)
 
         const revoked = yield* send("POST", `/cli/auth/keys/${before.body.apiKeyId}/revoke`)
         assert.strictEqual(revoked.status, 302)
@@ -110,6 +119,22 @@ unitDescribe("isSameOrigin", () => {
         "https://box.tail.ts.net:8477"
       )
     )
+  })
+
+  unitIt("refuses a Host outside loopback and the configured base: DNS rebinding", () => {
+    assert.isFalse(isSameOrigin({ host: "evil.example:4210", origin: "http://evil.example:4210" }, undefined))
+    assert.isFalse(isSameOrigin({ host: "evil.example:4210" }, "https://box.tail.ts.net:8477"))
+    assert.isFalse(isSameOrigin({ origin: "http://127.0.0.1:4210" }, undefined))
+  })
+
+  unitIt("trusts loopback names on any port and the configured base's host", () => {
+    for (const host of ["127.0.0.1:4210", "localhost:3000", "[::1]:4210", "127.0.0.1"]) {
+      assert.isTrue(isTrustedHost(host, undefined), host)
+    }
+    assert.isTrue(isTrustedHost("box.tail.ts.net:8477", "https://box.tail.ts.net:8477"))
+    assert.isFalse(isTrustedHost("box.tail.ts.net:9999", "https://box.tail.ts.net:8477"))
+    assert.isFalse(isTrustedHost("127.0.0.1.evil.example", undefined))
+    assert.isFalse(isTrustedHost(undefined, undefined))
   })
 
   unitIt("refuses another origin, an opaque origin and a cross-site fetch", () => {
