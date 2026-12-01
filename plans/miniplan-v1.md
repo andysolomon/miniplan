@@ -138,20 +138,20 @@ Bearer auth, the Bootstrap Key, `GET /api/me`, mint and revoke, and the first en
 
 ### Acceptance criteria
 
-- [ ] The Bootstrap Key is inserted once and only its hash is stored
-- [ ] `postplan whoami` against the cluster exits 0
-- [ ] No key, an unknown key and a revoked key all return 401
-- [ ] A minted key works; revoking another Account's key returns 404
-- [ ] `pnpm e2e` runs with a temporary `HOME` and leaves `~/.postplan` untouched
+- [x] The Bootstrap Key is inserted once and only its hash is stored
+- [x] `postplan whoami` against the cluster exits 0
+- [x] No key, an unknown key and a revoked key all return 401
+- [x] A minted key works; revoking another Account's key returns 404
+- [x] `pnpm e2e` runs with a temporary `HOME` and leaves `~/.postplan` untouched
 
 ### Tasks
 
-- [ ] 3.1 `src/domain/ids.ts`, `src/domain/hash.ts`: 12-character draft ids, 20-character internal ids, SHA-256, 32-byte base64url secrets. Unit tests.
-- [ ] 3.2 `src/domain/api-keys.ts`: bootstrap insert, find by hash, mint, revoke, `last_used_at`.
-- [ ] 3.3 `src/http/auth.ts`: Bearer middleware that yields the Account or fails with 401.
-- [ ] 3.4 `src/http/api.ts`: define `me`, `createApiKey`, `revokeApiKey` with `effect/http-api` and `effect/schema`, in upstream's JSON shapes.
-- [ ] 3.5 `test/api-keys.test.ts`: the six cases in the issue.
-- [ ] 3.6 `e2e/run.mjs` and the `e2e` script: temp `HOME`, env from `.env`, step runner that prints one pass line per step. First step: `whoami`.
+- [x] 3.1 `src/domain/ids.ts`, `src/domain/hash.ts`: 12-character draft ids, 20-character internal ids, SHA-256, 32-byte base64url secrets. Unit tests.
+- [x] 3.2 `src/domain/api-keys.ts`: bootstrap insert, find by hash, mint, revoke, `last_used_at`.
+- [x] 3.3 `src/http/auth.ts`: Bearer middleware that yields the Account or fails with 401.
+- [x] 3.4 `src/http/api.ts`: define `me`, `createApiKey`, `revokeApiKey` with `effect/http-api` and `effect/schema`, in upstream's JSON shapes.
+- [x] 3.5 `test/api-keys.test.ts`: the six cases in the issue.
+- [x] 3.6 `e2e/run.mjs` and the `e2e` script: temp `HOME`, env from `.env`, step runner that prints one pass line per step. First step: `whoami`.
 
 ---
 

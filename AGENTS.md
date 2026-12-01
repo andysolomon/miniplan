@@ -33,6 +33,7 @@ pnpm infra:up     # fill .env (env:gen), then create or update the kind cluster 
 pnpm infra:down   # delete the cluster and every Draft in it
 pnpm url          # print the address
 pnpm smoke        # /livez, /healthz, /readyz
+pnpm e2e          # the postplan@0.0.6 CLI against the cluster, in a temporary HOME
 pnpm restart-check  # marker row and object survive pod restarts; a Postgres outage never restarts the server
 pnpm env:gen      # add missing credentials to the gitignored .env; never changes a set key
 pnpm upstream     # fetch postplan@0.0.6 into .upstream/
