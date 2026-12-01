@@ -198,21 +198,30 @@ The HTML Policy as a pure module and `POST /api/check` on top of it.
 
 ### Acceptance criteria
 
-- [ ] `postplan upload e2e/fixtures/plan.html --new --json` returns `"ok": true` with a URL under `http://127.0.0.1:4210/d/`
-- [ ] `curl <url> | cmp - e2e/fixtures/plan.html` exits 0
-- [ ] `/raw`, `/v/1/raw`, the trailing-slash redirect, the `X-Postplan-*` headers and both CSP forms are asserted
-- [ ] Identical content keeps Version 1; changed content makes Version 2 and Version 1 stays addressable
-- [ ] Two changed uploads at once become Versions 2 and 3, with no server error
-- [ ] A failing page returns 422 and stores nothing; unknown and foreign Drafts return 404
+- [x] `postplan upload e2e/fixtures/plan.html --new --json` returns `"ok": true` with a URL under `http://127.0.0.1:4210/d/`
+- [x] `curl <url> | cmp - e2e/fixtures/plan.html` exits 0
+- [x] `/raw`, `/v/1/raw`, the single-page root served with 200 as upstream serves it, the `X-Postplan-*` headers and both CSP forms are asserted
+- [x] Identical content keeps Version 1; changed content makes Version 2 and Version 1 stays addressable
+- [x] Two changed uploads at once become Versions 2 and 3, with no server error
+- [x] A failing page returns 422 and stores nothing; unknown and foreign Drafts return 404
 
 ### Tasks
 
-- [ ] 5.1 `src/domain/public-url.ts`: build `publicUrl`, `rawUrl` and the version URL from `POSTPLAN_PUBLIC_BASE_URL`, non-wildcard form. Unit tests.
-- [ ] 5.2 `src/domain/uploads.ts`: the upload transaction (find or create Draft, lock its row with `FOR UPDATE`, compare hashes, next Version number, put object, insert Version and upload event, set Current Version). Put the object before the commit.
-- [ ] 5.3 `src/http/api.ts`: `upload` endpoint returning upstream's Receipt; 422 with Issues.
-- [ ] 5.4 `src/http/serve.ts`: catch-all on the plain router, registered after the API; Draft lookup, Version pinning, redirect, headers, CSP.
-- [ ] 5.5 `test/uploads.test.ts`, `test/serve.test.ts`: the cases in the issue, including two changed uploads to one Draft at the same time.
-- [ ] 5.6 `e2e/run.mjs`: upload, byte comparison, identical re-upload, changed re-upload.
+- [x] 5.1 `src/domain/public-url.ts`: build `publicUrl`, `rawUrl` and the version URL from `POSTPLAN_PUBLIC_BASE_URL`, non-wildcard form. Unit tests.
+- [x] 5.2 `src/domain/uploads.ts`: the upload transaction (find or create Draft, lock its row with `FOR UPDATE`, compare hashes, next Version number, put object, insert Version and upload event, set Current Version). Put the object before the commit.
+- [x] 5.3 `src/http/api.ts`: `upload` endpoint returning upstream's Receipt; 422 with Issues.
+- [x] 5.4 `src/http/serve.ts`: catch-all on the plain router, registered after the API; Draft lookup, Version pinning, redirect, headers, CSP.
+- [x] 5.5 `test/uploads.test.ts`, `test/serve.test.ts`: the cases in the issue, including two changed uploads to one Draft at the same time.
+- [x] 5.6 `e2e/run.mjs`: upload, byte comparison, identical re-upload, changed re-upload.
+
+### Found while porting
+
+- Upstream serves a single-page Draft at `/d/<id>` as it is. It redirects to `/d/<id>/` only for a multi-page Version, so that relative links between Pages resolve. The Receipt's `url` has no trailing slash, and `curl -fsS <url> | cmp` would fail on a redirect. miniplan follows upstream, and a test asserts the 200.
+- The CLI's Receipt names the Version `versionNumber`, not `version`.
+- `insertVersion` and `serveDraft` are each one upstream function, so both were ported whole. The `draft_pages` writes and the Page resolution of Phase 6 (tasks 6.2 and 6.3) landed here. Phase 6 still owns their tests, the report fixture and the folder steps in e2e.
+- Upstream sets `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` on every response (`noStoreHeaders`). miniplan does the same with one global router middleware.
+- `POSTPLAN_PUBLIC_BASE_URL` is set in `infra/workload.ts` from `hostPort`. Without it, a Receipt uses the address the request came in on, as upstream does.
+- One pair of concurrent Uploads can miss the race by luck: with the lock removed, a single pair passed once. The test runs ten pairs, which failed three runs out of three without the lock.
 
 ---
 
@@ -234,8 +243,8 @@ Folder upload, extra Pages per Version, and serving by file name, clean URL and 
 ### Tasks
 
 - [ ] 6.1 `src/policy/html-policy.ts`: page-path rules, the combined hash and the page limit from upstream's `validateUpload`.
-- [ ] 6.2 `src/domain/uploads.ts`: write `draft_pages` rows and one object per extra Page.
-- [ ] 6.3 `src/http/serve.ts`: resolve Page paths, clean URLs and directory indexes.
+- [x] 6.2 `src/domain/uploads.ts`: write `draft_pages` rows and one object per extra Page. Landed with Phase 5.
+- [x] 6.3 `src/http/serve.ts`: resolve Page paths, clean URLs and directory indexes. Landed with Phase 5.
 - [ ] 6.4 `test/multi-page.test.ts`, `e2e/fixtures/report/`, and the folder steps in `e2e/run.mjs`.
 
 ---

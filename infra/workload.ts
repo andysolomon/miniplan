@@ -139,6 +139,11 @@ function containerEnv(config: AppConfig, garage: Garage): Array<{ name: string; 
     ['AWS_ENDPOINT_URL', garage.endpoint],
     ['AWS_S3_BUCKET_NAME', garage.bucket],
     ['AWS_DEFAULT_REGION', garage.region],
+    // Receipts name the loopback address the cluster is published on. Behind
+    // a tunnel the server falls back to the request's Host, as upstream does.
+    ...(config.publish === 'none'
+      ? [['POSTPLAN_PUBLIC_BASE_URL', `http://127.0.0.1:${config.hostPort}`] as const]
+      : []),
     ...Object.entries(config.env),
   ])
   return [...values].map(([name, value]) => ({ name, value }))

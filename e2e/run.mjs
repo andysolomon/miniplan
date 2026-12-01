@@ -15,7 +15,7 @@
 // Steps that look inside the database use kubectl against the kind cluster
 // named in scripts/app.env.
 import { execFile } from "node:child_process"
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -158,6 +158,28 @@ const markup = (report) => ({
   warnings: report.warnings
 })
 
+/** `postplan upload --json`, parsed. */
+const uploadJson = async (args, options) => {
+  const result = await postplan(["upload", ...args, "--json"], options)
+  let receipt
+  try {
+    receipt = JSON.parse(result.stdout)
+  } catch {
+    throw new StepFailure(`upload did not print JSON\n${output(result)}`)
+  }
+  return { result, receipt }
+}
+
+/** `curl -fsS <url> | cmp - <file>`: exits 0 only when the URL serves the file's bytes. */
+const sameBytes = async (url, file) => {
+  try {
+    await run("sh", ["-c", "curl -fsS \"$1\" | cmp - \"$2\"", "sh", url, file], { timeout: 30_000 })
+    return { same: true }
+  } catch (error) {
+    return { same: false, detail: `${error.stdout ?? ""}${error.stderr ?? ""}`.trim() }
+  }
+}
+
 class StepFailure extends Error {}
 
 const expect = (condition, message, detail) => {
@@ -233,6 +255,62 @@ const steps = [
       const b = JSON.stringify(markup(offline.report))
       expect(a === b, `${name}: online and offline reports differ`, `online:  ${a}\noffline: ${b}`)
     }
+  }],
+  ["upload plan.html --new returns a Receipt for Version 1 under /d/", async () => {
+    const { receipt, result } = await uploadJson([join(fixtures, "plan.html"), "--new"])
+    expect(result.code === 0 && receipt.ok === true, "upload was not ok", output(result))
+    expect(receipt.action === "created", `action is ${receipt.action}`, output(result))
+    expect(/^[0-9a-z]{12}$/.test(receipt.draftId ?? ""), "draftId is not 12 characters of [0-9a-z]", output(result))
+    expect(receipt.versionNumber === 1, `versionNumber is ${receipt.versionNumber}`, output(result))
+    // The path, not the origin: the server names its configured base URL, which
+    // need not be the address this run was given.
+    expect(new URL(receipt.url).pathname === `/d/${receipt.draftId}`, `url is ${receipt.url}`, output(result))
+    expect(/^[0-9a-f]{64}$/.test(receipt.contentHash ?? ""), "contentHash is not a SHA-256", output(result))
+    state.draft = receipt
+  }],
+  ["the Draft URL serves plan.html byte for byte", async () => {
+    const { detail, same } = await sameBytes(state.draft.url, join(fixtures, "plan.html"))
+    expect(same, `curl ${state.draft.url} | cmp - plan.html failed`, detail)
+  }],
+  ["uploading plan.html again keeps Version 1 and adds no row", async () => {
+    const { receipt, result } = await uploadJson([join(fixtures, "plan.html"), "--draft", state.draft.draftId])
+    expect(result.code === 0 && receipt.ok === true, "re-upload was not ok", output(result))
+    expect(receipt.action === "unchanged" && receipt.versionNumber === 1, "re-upload did not keep Version 1", output(result))
+    const rows = await psql(`SELECT count(*) FROM draft_versions WHERE draft_id = '${state.draft.draftId}'`)
+    expect(rows === "1", `draft_versions has ${rows} rows for the Draft`)
+  }],
+  ["an edited plan.html becomes Version 2, and Version 1 stays addressable", async () => {
+    const edited = join(home, "plan.html")
+    writeFileSync(edited, readFileSync(join(fixtures, "plan.html"), "utf8").replace("A plain plan", "An edited plan"))
+    const { receipt, result } = await uploadJson([edited, "--draft", state.draft.draftId])
+    expect(result.code === 0 && receipt.ok === true, "changed upload was not ok", output(result))
+    expect(receipt.action === "updated" && receipt.versionNumber === 2, "changed upload is not Version 2", output(result))
+    const root = state.draft.url
+    for (const [url, file] of [[`${root}/v/1/raw`, join(fixtures, "plan.html")], [`${root}/v/2/raw`, edited], [root, edited]]) {
+      const { detail, same } = await sameBytes(url, file)
+      expect(same, `curl ${url} | cmp - ${file} failed`, detail)
+    }
+  }],
+  ["a scripted Draft is served with the sandbox policy, a plain one with script-src 'none'", async () => {
+    const { receipt, result } = await uploadJson([join(fixtures, "scripted.html"), "--new"])
+    expect(result.code === 0 && receipt.ok === true, "scripted upload was not ok", output(result))
+    const scripted = await fetch(receipt.url, { signal: AbortSignal.timeout(30_000) })
+    const plain = await fetch(state.draft.url, { signal: AbortSignal.timeout(30_000) })
+    const policy = (response) => response.headers.get("content-security-policy") ?? ""
+    expect(policy(scripted).includes("sandbox allow-scripts"), "no sandbox on the scripted Draft", policy(scripted))
+    expect(policy(plain).includes("script-src 'none'"), "plain Draft allows scripts", policy(plain))
+    for (const response of [scripted, plain]) {
+      expect(response.headers.get("cache-control") === "no-store", "Cache-Control is not no-store")
+      expect(response.headers.get("x-postplan-draft-id") !== null, "no X-Postplan-Draft-Id")
+    }
+  }],
+  ["upload bad.html exits non-zero with 422 and stores nothing", async () => {
+    const draftsBefore = await psql("SELECT count(*) FROM drafts")
+    const { receipt, result } = await uploadJson([join(fixtures, "bad.html"), "--new"])
+    expect(result.code !== 0, "upload accepted bad.html", output(result))
+    expect(receipt.status === 422 && receipt.issues?.length > 0, "expected 422 with Issues", output(result))
+    const draftsAfter = await psql("SELECT count(*) FROM drafts")
+    expect(draftsAfter === draftsBefore, `drafts went from ${draftsBefore} to ${draftsAfter}`)
   }]
 ]
 

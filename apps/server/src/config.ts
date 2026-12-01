@@ -44,3 +44,10 @@ export const uploadLimits = Config.all({
 })
 
 export type UploadLimits = Config.Success<typeof uploadLimits>
+
+/**
+ * The origin Draft URLs are built on, such as `http://127.0.0.1:4210`.
+ * Optional, as upstream has it: without it a Receipt uses the address the
+ * request came in on. A wildcard (`https://*.example.com`) is not supported.
+ */
+export const publicBaseUrl = Config.String("POSTPLAN_PUBLIC_BASE_URL").pipe(Config.option)

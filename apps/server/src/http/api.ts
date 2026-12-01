@@ -1,12 +1,19 @@
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { SqlClient } from "effect/sql"
-import { uploadLimits } from "../config.ts"
+import { publicBaseUrl, uploadLimits } from "../config.ts"
 import { cleanText, defaultApiKeyName, mintApiKey, revokeApiKey } from "../domain/api-keys.ts"
 import { uploadCapabilities } from "../domain/capabilities.ts"
-import { checkReport } from "../domain/check.ts"
+import { checkReport, requestPages } from "../domain/check.ts"
+import { getDraftPublicUrl, getDraftRawUrl, getDraftVersionUrl, getRequestBaseUrl } from "../domain/public-url.ts"
+import { normalizeSlug } from "../domain/slug.ts"
+import { slugRequestProblem, storeUpload, uploadFields, UploadRefused } from "../domain/uploads.ts"
+import { validateUpload } from "../policy/html-policy.ts"
+import { DraftStorage } from "../storage/DraftStorage.ts"
 import {
   Authorization,
   AuthorizationLive,
@@ -14,7 +21,16 @@ import {
   UploadAuthorization,
   UploadAuthorizationLive
 } from "./auth.ts"
-import { BadRequest, internal, InternalServerError, NotFound, PayloadTooLarge } from "./errors.ts"
+import {
+  BadRequest,
+  Conflict,
+  Forbidden,
+  internal,
+  InternalServerError,
+  NotFound,
+  PayloadTooLarge,
+  Unprocessable
+} from "./errors.ts"
 import { readUploadJson } from "./upload-body.ts"
 
 /** `GET /api/me`, read by `postplan whoami` and `postplan auth login`. */
@@ -103,16 +119,61 @@ const CheckReport = Schema.Struct({
   }))
 })
 
+/** An Upload that fails the HTML Policy: 422 with every Issue, as upstream's `handleUpload` answers. */
+export class UploadRejected extends Schema.Error<UploadRejected>("UploadRejected")({
+  ok: Schema.Literal(false).pipe(Schema.withConstructorDefault(Effect.succeed(false as const))),
+  errors: Schema.Array(Schema.String),
+  warnings: Schema.Array(Schema.String),
+  issues: Schema.Array(Issue)
+}, { httpApiStatus: 422 }) {}
+
 /**
- * Check, and from Phase 5 Upload. The body is read by the handler, not by
- * HttpApi, so its size limit can follow the caller's HTML budget and a
- * request without a key is refused before its body is read.
+ * `POST /api/uploads`, read by `postplan upload`. Upstream's Receipt: 201 for
+ * a new Draft, 200 for a new or unchanged Version of an existing one.
+ */
+const Receipt = Schema.Struct({
+  ok: Schema.Literal(true),
+  created: Schema.Boolean,
+  unchanged: Schema.Boolean,
+  draftId: Schema.String,
+  slug: Schema.NullOr(Schema.String),
+  versionId: Schema.String,
+  versionNumber: Schema.Number,
+  title: Schema.String,
+  requestId: Schema.NullOr(Schema.String),
+  contentHash: Schema.String,
+  totalBytes: Schema.Number,
+  account: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  publicUrl: Schema.String,
+  rawUrl: Schema.String,
+  versionUrl: Schema.String,
+  pages: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String, url: Schema.String }))),
+  warnings: Schema.Array(Schema.String)
+})
+
+/**
+ * Check and Upload. The body is read by the handler, not by HttpApi, so its
+ * size limit can follow the caller's HTML budget and a request without a key
+ * is refused before its body is read.
  */
 export class UploadsGroup extends HttpApiGroup.make("uploads")
   .add(
     HttpApiEndpoint.post("check", "/check", {
       success: CheckReport,
       error: [BadRequest, PayloadTooLarge, InternalServerError]
+    }),
+    HttpApiEndpoint.post("upload", "/uploads", {
+      success: Receipt,
+      error: [
+        BadRequest,
+        Forbidden,
+        NotFound,
+        Conflict,
+        PayloadTooLarge,
+        UploadRejected,
+        Unprocessable,
+        InternalServerError
+      ]
     })
   )
   .middleware(UploadAuthorization)
@@ -157,29 +218,107 @@ const ApiKeysHandlers = HttpApiBuilder.group(
   })
 )
 
+/** The HTTP error for a refused Upload, with upstream's status. */
+const refusedError = ({ error, status }: UploadRefused) => {
+  switch (status) {
+    case 403:
+      return new Forbidden({ error })
+    case 404:
+      return new NotFound({ error })
+    case 409:
+      return new Conflict({ error })
+    case 422:
+      return new Unprocessable({ error })
+  }
+}
+
+/**
+ * The client's address. Upstream prefers `X-Real-IP`, which Railway's edge
+ * sets, over the socket address.
+ */
+const clientIp = (request: HttpServerRequest.HttpServerRequest): string | null =>
+  cleanText(request.headers["x-real-ip"]) ?? Option.getOrNull(request.remoteAddress)
+
 const UploadsHandlers = HttpApiBuilder.group(
   Api,
   "uploads",
   Effect.fn(function*(handlers) {
     const sql = yield* SqlClient.SqlClient
+    const storage = yield* DraftStorage
     const limits = yield* uploadLimits
+    const baseUrl = Option.getOrUndefined(yield* publicBaseUrl)
 
-    return handlers.handleRaw(
-      "check",
-      Effect.fn(function*({ request }) {
-        const key = yield* CurrentApiKey
-        const capabilities = uploadCapabilities(key.flags, limits)
-        const body = yield* readUploadJson(request, capabilities.maxBytes)
-        return yield* checkReport(body, key, capabilities).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          internal
-        )
-      })
-    )
+    return handlers
+      .handleRaw(
+        "check",
+        Effect.fn(function*({ request }) {
+          const key = yield* CurrentApiKey
+          const capabilities = uploadCapabilities(key.flags, limits)
+          const body = yield* readUploadJson(request, capabilities.maxBytes)
+          return yield* checkReport(body, key, capabilities).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            internal
+          )
+        })
+      )
+      .handleRaw(
+        "upload",
+        Effect.fn(function*({ request }) {
+          const key = yield* CurrentApiKey
+          const capabilities = uploadCapabilities(key.flags, limits)
+          const body = yield* readUploadJson(request, capabilities.maxBytes)
+
+          const validation = validateUpload(requestPages(body), capabilities)
+          if (!validation.ok) {
+            return yield* new UploadRejected({
+              errors: validation.errors,
+              warnings: validation.warnings,
+              issues: validation.issues
+            })
+          }
+
+          const slug = normalizeSlug(body.slug)
+          const slugError = slug === null ? null : slugRequestProblem(slug, capabilities)
+          if (slugError !== null) return yield* refusedError(slugError)
+
+          const origin = {
+            sourceIp: clientIp(request),
+            userAgent: request.headers["user-agent"] || null,
+            requestId: cleanText(request.headers["x-railway-request-id"]) ?? null
+          }
+          const stored = yield* storeUpload(validation, uploadFields(body, slug), key, origin).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(DraftStorage, storage),
+            Effect.catchTag("UploadRefused", Effect.succeed),
+            internal
+          )
+          if (stored instanceof UploadRefused) return yield* refusedError(stored)
+
+          const base = { publicBaseUrl: baseUrl, requestBaseUrl: getRequestBaseUrl(request.headers) }
+          const ref = stored.slug || stored.draftId
+          const publicUrl = getDraftPublicUrl(ref, base)
+          const multiPage = validation.pages.length > 1
+          return HttpServerResponse.jsonUnsafe({
+            ok: true,
+            ...stored,
+            requestId: origin.requestId,
+            contentHash: validation.contentHash,
+            totalBytes: validation.totalBytes,
+            account: { id: key.accountId, name: key.accountName },
+            publicUrl,
+            rawUrl: getDraftRawUrl(ref, base),
+            versionUrl: getDraftVersionUrl(stored.draftId, stored.versionNumber, multiPage, base),
+            pages: multiPage
+              ? validation.pages.map((page) => ({ path: page.path, url: `${publicUrl}/${page.path}` }))
+              : undefined,
+            warnings: validation.warnings
+          }, { status: stored.created ? 201 : 200 })
+        })
+      )
   })
 )
 
-/** The API's routes, with handlers and the Bearer middleware. Needs `SqlClient`. */
+/** The API's routes, with handlers and the Bearer middleware. Needs `SqlClient` and `DraftStorage`. */
 export const ApiRoutes = HttpApiBuilder.layer(Api).pipe(
   Layer.provide([ApiKeysHandlers, UploadsHandlers]),
   Layer.provide([AuthorizationLive, UploadAuthorizationLive])
