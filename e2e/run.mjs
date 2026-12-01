@@ -87,9 +87,10 @@ const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
 
 /**
  * Runs the CLI. Resolves with its exit code and output; never throws on a
- * non-zero exit. `closeStdin` ends its input at once, as a closed terminal would.
+ * non-zero exit. `input`, when given, is typed into it and its input closed,
+ * as a terminal would.
  */
-const postplan = async (args, { apiKey = bootstrapKey, closeStdin = false } = {}) => {
+const postplan = async (args, { apiKey = bootstrapKey, input } = {}) => {
   const env = {
     ...baseEnv,
     HOME: home,
@@ -101,7 +102,7 @@ const postplan = async (args, { apiKey = bootstrapKey, closeStdin = false } = {}
   }
   try {
     const pending = run("npx", ["-y", cli, ...args], { env, cwd: home, timeout: 120_000 })
-    if (closeStdin) pending.child.stdin.end()
+    if (input !== undefined) pending.child.stdin.end(input)
     const { stdout, stderr } = await pending
     return { code: 0, stdout, stderr }
   } catch (error) {
@@ -241,20 +242,37 @@ const steps = [
     const result = await postplan(["whoami"], { apiKey: state.key.token })
     expect(result.code !== 0, "whoami accepted a revoked key", output(result))
   }],
-  ["auth login points at /cli/auth, which answers 503 because web sign-in is unavailable", async () => {
-    // The CLI only prints the URL and waits for a pasted key; it never calls
-    // /cli/auth itself. With no key entered it must exit cleanly, and the page
-    // it names must say why there is no key to get there.
-    const result = await postplan(["auth", "login"], { closeStdin: true })
-    const url = `${apiUrl}/cli/auth`
-    expect(result.stdout.includes(url), `login did not print ${url}`, output(result))
+  ["auth login with no key entered exits cleanly and saves nothing", async () => {
+    const result = await postplan(["auth", "login"], { input: "" })
+    expect(result.stdout.includes(`${apiUrl}/cli/auth`), `login did not print ${apiUrl}/cli/auth`, output(result))
     expect(result.code === 1, "login did not exit 1", output(result))
     expect(result.stderr.trim() === "No key entered. Nothing saved.", "login did not fail cleanly", output(result))
     expect(!existsSync(join(home, ".postplan/credentials.json")), "login saved credentials in the temporary HOME")
-    const page = await fetch(url, { signal: AbortSignal.timeout(30_000) })
-    const text = await page.text()
-    expect(page.status === 503, `${url} answered ${page.status}`)
-    expect(text.includes("Web sign-in is not configured on this deployment"), `${url} does not say sign-in is unavailable`)
+  }],
+  ["the key page at /cli/auth mints a key that auth login accepts", async () => {
+    // The page postplan's auth login points at. The cluster switches it on.
+    const page = await fetch(`${apiUrl}/cli/auth`, { signal: AbortSignal.timeout(30_000) })
+    expect(page.status === 200, `/cli/auth answered ${page.status}`)
+    expect((await page.text()).includes("Connect your CLI"), "/cli/auth is not the key page")
+    const minted = await fetch(`${apiUrl}/cli/auth/keys`, { method: "POST", signal: AbortSignal.timeout(30_000) })
+    const token = (await minted.text()).match(/<code id="key">([^<]+)<\/code>/)?.[1]
+    expect(minted.status === 200 && token !== undefined, `minting answered ${minted.status} with no key`)
+
+    const login = await postplan(["auth", "login"], { apiKey: "", input: `${token}\n` })
+    expect(login.code === 0, "login rejected the key", output(login))
+    expect(login.stdout.includes("Logged in as Bootstrap Account"), "login did not name the Account", output(login))
+    const whoami = await postplan(["whoami"], { apiKey: token })
+    expect(whoami.code === 0 && whoami.stdout.includes("Account: Bootstrap Account"), "whoami rejected the key", output(whoami))
+    // Remove the credentials login saved, so later steps use only their own key.
+    rmSync(join(home, ".postplan/credentials.json"), { force: true })
+  }],
+  ["a cross-site POST to the key page is refused", async () => {
+    const response = await fetch(`${apiUrl}/cli/auth/keys`, {
+      method: "POST",
+      headers: { Origin: "https://evil.example" },
+      signal: AbortSignal.timeout(30_000)
+    })
+    expect(response.status === 403, `a cross-site mint answered ${response.status}`)
   }],
   ["check --json reports the Account, limits and capabilities", async () => {
     const { report, result } = await checkJson([])

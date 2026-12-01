@@ -26,8 +26,11 @@ describe.skipIf(!hasTestDatabase)("web routes and the home page", () => {
         assert.match(headers["content-type"] ?? "", /^text\/html/)
         assert.include(text, "<h1>miniplan</h1>")
         assert.include(text, "href=\"https://github.com/andysolomon/miniplan#readme\"")
+        assert.include(text, "<pre>npx miniplan upload ./plan.html</pre>")
         // No base URL is configured here, so the page names the address the request came in on.
-        assert.match(text, /<pre>POSTPLAN_API_URL=http:\/\/[^ <]+:\d+ POSTPLAN_API_KEY=&lt;key&gt; npx postplan@0\.0\.6 upload/)
+        assert.match(text, /Public base URL: http:\/\/[^ <]+:\d+</)
+        // The key page is off by default, so the home page does not link to it.
+        assert.notInclude(text, "href=\"/cli/auth\"")
         assert.strictEqual(headers["cache-control"], "no-store")
       }))
 

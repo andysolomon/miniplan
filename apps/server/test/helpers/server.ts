@@ -34,14 +34,18 @@ export const memoryStorage = () => {
 
 /**
  * The whole app on a random port, against this file's throwaway database and
- * `storage`, with the Bootstrap Key inserted before the first test.
+ * `storage`, with the Bootstrap Key inserted before the first test. `env` is
+ * the configuration the routes read, in place of `process.env`.
  */
-export const testServer = (storage: Layer.Layer<DraftStorage>) => {
+export const testServer = (storage: Layer.Layer<DraftStorage>, env?: Record<string, string>) => {
   const bootstrapKey = randomToken(32)
   const start = Layer.effectDiscard(prepareDatabase).pipe(
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { POSTPLAN_BOOTSTRAP_API_KEY: bootstrapKey } })))
   )
-  const layer = HttpRouter.serve(AppRoutes, { disableLogger: true, disableListenLog: true }).pipe(
+  const routes = env === undefined
+    ? AppRoutes
+    : AppRoutes.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))))
+  const layer = HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }).pipe(
     Layer.provideMerge(NodeHttpServer.layerTest),
     Layer.provide(storage),
     Layer.merge(start),

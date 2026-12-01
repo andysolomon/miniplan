@@ -67,7 +67,9 @@ export const appConfig = {
   replicas: 1,
   strategy: 'Recreate',
   publish: 'none',
-  env: {},
+  // The "Connect your CLI" page mints keys with no sign-in. The cluster is
+  // reached on loopback or the owner's tailnet only, so it is switched on here.
+  env: { MINIPLAN_KEY_PAGE: 'open' },
   secretKeys: [] as readonly string[],
   resources: {
     requests: { cpu: '50m', memory: '64Mi' },
