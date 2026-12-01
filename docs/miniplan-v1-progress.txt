@@ -32,17 +32,17 @@ On completion, move this file and the plan to docs/archive/.
     [x] 4.2 - Table-driven policy tests
     [x] 4.3 - Check route with body limit after auth
     [x] 4.4 - Fixtures, check steps and offline comparison in e2e
-[ ] 5.0 - Phase 5 - Upload and serve a single-page Draft (#6, W-000005)
-    [ ] 5.1 - Public URL builder
-    [ ] 5.2 - Upload transaction with the Draft row locked
-    [ ] 5.3 - Upload route and Receipt
-    [ ] 5.4 - Serving route, headers and CSP
-    [ ] 5.5 - Upload and serving tests
-    [ ] 5.6 - Upload, byte comparison and re-upload steps in e2e
+[x] 5.0 - Phase 5 - Upload and serve a single-page Draft (#6, W-000005)
+    [x] 5.1 - Public URL builder
+    [x] 5.2 - Upload transaction with the Draft row locked
+    [x] 5.3 - Upload route and Receipt
+    [x] 5.4 - Serving route, headers and CSP
+    [x] 5.5 - Upload and serving tests
+    [x] 5.6 - Upload, byte comparison and re-upload steps in e2e
 [ ] 6.0 - Phase 6 - Multi-page Drafts (#7, W-000006)
     [ ] 6.1 - Page-path rules and page limit
-    [ ] 6.2 - draft_pages writes
-    [ ] 6.3 - Page resolution in serving
+    [x] 6.2 - draft_pages writes (landed with Phase 5)
+    [x] 6.3 - Page resolution in serving (landed with Phase 5)
     [ ] 6.4 - Tests, report fixture and folder steps in e2e
 [ ] 7.0 - Phase 7 - Manage Drafts (#8, W-000007)
     [ ] 7.1 - List, favorite, delete, disable domain functions
