@@ -1,21 +1,21 @@
 #!/usr/bin/env node
-// End-to-end steps: the real Postplan CLI (postplan@0.0.6) against a running
-// miniplan, by default the kind cluster at http://127.0.0.1:<HOST_PORT>.
+// End-to-end steps: the real Postplan CLI (postplan@0.0.6), then our own
+// `miniplan` CLI (packages/cli, built here first), against a running miniplan,
+// by default the kind cluster at http://127.0.0.1:<HOST_PORT>.
 //
 //   pnpm e2e                    against the cluster
 //   pnpm e2e http://host:port   against another address
 //
-// The CLI keeps state in os.homedir()/.postplan. Every CLI call runs with HOME
-// set to a fresh temporary folder, and with POSTPLAN_API_URL and
-// POSTPLAN_API_KEY set here, never inherited, so the real Postplan
-// credentials are neither read nor written. The run fails if ~/.postplan
-// changes while it runs.
+// The CLIs keep state in ~/.postplan and ~/.miniplan. Every CLI call runs
+// with HOME set to a fresh temporary folder, and with the API URL and key set
+// here, never inherited, so the real credentials are neither read nor
+// written. The run fails if ~/.postplan or ~/.miniplan changes while it runs.
 //
 // The Bootstrap Key comes from the repo-root .env (scripts/gen-env.mjs).
 // Steps that look inside the database use kubectl against the kind cluster
 // named in scripts/app.env.
 import { execFile } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -47,7 +47,7 @@ if (!bootstrapKey) {
 
 // --- the real ~/.postplan, watched but never touched ----------------------
 
-const realPostplan = join(homedir(), ".postplan")
+const realStateDirs = [join(homedir(), ".postplan"), join(homedir(), ".miniplan")]
 
 /** Every file under `dir` with its size and modification time. */
 const snapshot = (dir) => {
@@ -72,7 +72,8 @@ const snapshot = (dir) => {
   return files
 }
 
-const before = snapshot(realPostplan)
+const realState = () => Object.assign({}, ...realStateDirs.map(snapshot))
+const before = realState()
 
 // --- the CLI, in a temporary HOME ------------------------------------------
 
@@ -81,9 +82,11 @@ const home = mkdtempSync(join(tmpdir(), "miniplan-e2e-home-"))
 // not downloaded again on every run. That cache holds packages, not Postplan state.
 const npmCache = process.env.npm_config_cache ?? join(homedir(), ".npm")
 
-// Inherited POSTPLAN_* variables are dropped: a shell with the real key
-// exported must not reach the CLI.
-const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("POSTPLAN_")))
+// Inherited POSTPLAN_* and MINIPLAN_* variables are dropped: a shell with a
+// real key exported must not reach a CLI.
+const baseEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !key.startsWith("POSTPLAN_") && !key.startsWith("MINIPLAN_"))
+)
 
 /**
  * Runs the CLI. Resolves with its exit code and output; never throws on a
@@ -109,6 +112,58 @@ const postplan = async (args, { apiKey = bootstrapKey, input } = {}) => {
     if (typeof error.code !== "number") throw error
     return { code: error.code, stdout: error.stdout ?? "", stderr: error.stderr ?? "" }
   }
+}
+
+const cliPackage = resolve(root, "packages/cli")
+const miniplanCli = resolve(cliPackage, "dist/main.js")
+
+/**
+ * Runs our own CLI, as built for npm, in the same temporary HOME. `apiKey`, when
+ * given, is passed as MINIPLAN_API_KEY; otherwise the CLI uses the key it
+ * saved. Every call names the server with --api-url.
+ */
+const miniplan = async (args, { apiKey, input } = {}) => {
+  const env = { ...baseEnv, HOME: home, USERPROFILE: home, ...(apiKey === undefined ? {} : { MINIPLAN_API_KEY: apiKey }) }
+  const withUrl = args[0] === "auth" && args[1] === "logout" ? args : [...args, "--api-url", apiUrl]
+  try {
+    const pending = run(process.execPath, [miniplanCli, ...withUrl], { env, cwd: home, timeout: 120_000 })
+    if (input !== undefined) pending.child.stdin.end(input)
+    const { stdout, stderr } = await pending
+    return { code: 0, stdout, stderr }
+  } catch (error) {
+    if (typeof error.code !== "number") throw error
+    return { code: error.code, stdout: error.stdout ?? "", stderr: error.stderr ?? "" }
+  }
+}
+
+/** `miniplan <args> --json`, parsed. */
+const miniplanJson = async (args, options) => {
+  const result = await miniplan([...args, "--json"], options)
+  try {
+    return { result, json: JSON.parse(result.stdout) }
+  } catch {
+    throw new StepFailure(`miniplan ${args.join(" ")} did not print JSON\n${output(result)}`)
+  }
+}
+
+/** Mints a key from the key page, as a browser on this machine would. */
+const mintFromPage = async () => {
+  const minted = await fetch(`${apiUrl}/cli/auth/keys`, { method: "POST", signal: AbortSignal.timeout(30_000) })
+  const token = (await minted.text()).match(/<code id="key">([^<]+)<\/code>/)?.[1]
+  expect(minted.status === 200 && token !== undefined, `minting answered ${minted.status} with no key`)
+  return token
+}
+
+/** Revokes a key from the key page. */
+const revokeFromPage = async (token) => {
+  const me = await api("GET", "/api/me", { apiKey: token })
+  const revoked = await fetch(`${apiUrl}/cli/auth/keys/${me.body.apiKeyId}/revoke`, {
+    method: "POST",
+    redirect: "manual",
+    signal: AbortSignal.timeout(30_000)
+  })
+  expect(revoked.status === 302, `revoking from the page answered ${revoked.status}`)
+  expect((await api("GET", "/api/me", { apiKey: token })).status === 401, "the revoked key still works")
 }
 
 /** A JSON call to the API, for the steps the CLI has no command for. */
@@ -254,9 +309,7 @@ const steps = [
     const page = await fetch(`${apiUrl}/cli/auth`, { signal: AbortSignal.timeout(30_000) })
     expect(page.status === 200, `/cli/auth answered ${page.status}`)
     expect((await page.text()).includes("Connect your CLI"), "/cli/auth is not the key page")
-    const minted = await fetch(`${apiUrl}/cli/auth/keys`, { method: "POST", signal: AbortSignal.timeout(30_000) })
-    const token = (await minted.text()).match(/<code id="key">([^<]+)<\/code>/)?.[1]
-    expect(minted.status === 200 && token !== undefined, `minting answered ${minted.status} with no key`)
+    const token = await mintFromPage()
 
     const login = await postplan(["auth", "login"], { apiKey: "", input: `${token}\n` })
     expect(login.code === 0, "login rejected the key", output(login))
@@ -266,14 +319,7 @@ const steps = [
     // Remove the credentials login saved, so later steps use only their own key,
     // and revoke the key from the page, so runs do not pile keys up.
     rmSync(join(home, ".postplan/credentials.json"), { force: true })
-    const me = await api("GET", "/api/me", { apiKey: token })
-    const revoked = await fetch(`${apiUrl}/cli/auth/keys/${me.body.apiKeyId}/revoke`, {
-      method: "POST",
-      redirect: "manual",
-      signal: AbortSignal.timeout(30_000)
-    })
-    expect(revoked.status === 302, `revoking from the page answered ${revoked.status}`)
-    expect((await api("GET", "/api/me", { apiKey: token })).status === 401, "the revoked key still works")
+    await revokeFromPage(token)
   }],
   ["a cross-site POST to the key page is refused", async () => {
     const response = await fetch(`${apiUrl}/cli/auth/keys`, {
@@ -492,6 +538,95 @@ const steps = [
     const ids = JSON.parse(result.stdout).map((draft) => draft.draftId)
     expect(!ids.includes(id), `${id} is still listed`, ids.join(" "))
   }],
+  ["the miniplan CLI builds, and its bin prints the package version", async () => {
+    await run(resolve(cliPackage, "node_modules/.bin/tsc"), ["-p", "tsconfig.build.json"], { cwd: cliPackage, timeout: 120_000 })
+    const { version } = JSON.parse(readFileSync(resolve(cliPackage, "package.json"), "utf8"))
+    const result = await miniplan(["--version"])
+    expect(result.code === 0 && result.stdout.trim() === version, `--version printed ${result.stdout.trim()}`, output(result))
+  }],
+  ["miniplan auth login takes a key from the key page and saves it in ~/.miniplan", async () => {
+    const token = await mintFromPage()
+    state.mine = { token, dir: join(home, "mine") }
+    const login = await miniplan(["auth", "login"], { input: `${token}\n` })
+    expect(login.code === 0, "miniplan auth login failed", output(login))
+    expect(login.stdout.includes(`${apiUrl}/cli/auth`), "login did not print the key page", output(login))
+    expect(login.stdout.includes("Logged in as Bootstrap Account"), "login did not name the Account", output(login))
+    const credentials = join(home, ".miniplan/credentials.json")
+    expect((statSync(credentials).mode & 0o777) === 0o600, "credentials are not mode 600")
+    // No MINIPLAN_API_KEY from here on: the saved key is used.
+    const whoami = await miniplan(["whoami"])
+    expect(whoami.code === 0 && whoami.stdout.includes("Account: Bootstrap Account"), "whoami failed", output(whoami))
+  }],
+  ["miniplan check passes plan.html and refuses bad.html with its Issues", async () => {
+    const good = await miniplanJson(["check", join(fixtures, "plan.html")])
+    expect(good.result.code === 0 && good.json.ok === true, "check refused plan.html", output(good.result))
+    const bad = await miniplanJson(["check", join(fixtures, "bad.html")])
+    expect(bad.result.code !== 0 && bad.json.ok === false, "check passed bad.html", output(bad.result))
+    expect((bad.json.issues ?? []).some((issue) => issue.level === "error"), "no error Issues", output(bad.result))
+  }],
+  ["miniplan upload serves the file byte for byte, and the same path again is unchanged", async () => {
+    mkdirSync(state.mine.dir, { recursive: true })
+    const file = join(state.mine.dir, "plan.html")
+    writeFileSync(file, readFileSync(join(fixtures, "plan.html"), "utf8").replace("A plain plan", "A miniplan CLI plan"))
+    const first = await miniplanJson(["upload", file])
+    expect(first.result.code === 0 && first.json.action === "created" && first.json.versionNumber === 1, "first upload", output(first.result))
+    const { detail, same } = await sameBytes(first.json.url, file)
+    expect(same, `curl ${first.json.url} | cmp - ${file} failed`, detail)
+    // No --draft: the CLI finds the Draft it saved for this path.
+    const again = await miniplanJson(["upload", file])
+    expect(again.json.action === "unchanged" && again.json.draftId === first.json.draftId, "the same path made a new Draft", output(again.result))
+    state.mine.draft = first.json
+    state.mine.file = file
+  }],
+  ["miniplan upload of a folder lists every Page", async () => {
+    const { json, result } = await miniplanJson(["upload", join(fixtures, "report"), "--new"])
+    expect(result.code === 0, "folder upload failed", output(result))
+    const paths = (json.pages ?? []).map((page) => page.path)
+    expect(JSON.stringify(paths) === JSON.stringify(["details.html", "docs/index.html", "index.html"]), `pages are ${paths}`)
+    state.mine.report = json
+  }],
+  ["miniplan list, favorite and unfavorite", async () => {
+    const order = async () => (await miniplanJson(["list"])).json.map((draft) => draft.draftId)
+    const target = state.mine.draft.draftId
+    expect((await order()).includes(target), "list does not show the Draft")
+    const favorite = await miniplan(["favorite", state.mine.draft.url])
+    expect(favorite.code === 0, "favorite failed", output(favorite))
+    expect((await order())[0] === target, "favorite did not move the Draft first")
+    const unfavorite = await miniplan(["unfavorite", target])
+    expect(unfavorite.code === 0, "unfavorite failed", output(unfavorite))
+    const text = await miniplan(["list"])
+    expect(text.code === 0 && text.stdout.includes(state.mine.draft.url), "list text does not show the URL", output(text))
+  }],
+  ["miniplan download, edit, and upload back updates the same Draft", async () => {
+    const { json, result } = await miniplanJson(["download", state.mine.draft.url])
+    expect(result.code === 0 && json.owned === true, "download failed", output(result))
+    expect(readFileSync(json.path, "utf8") === readFileSync(state.mine.file, "utf8"), "download differs from the upload")
+    writeFileSync(json.path, readFileSync(json.path, "utf8").replace("A miniplan CLI plan", "An edited miniplan CLI plan"))
+    // No --draft: download saved the Draft for the downloaded path.
+    const back = await miniplanJson(["upload", json.path])
+    expect(back.json.action === "updated" && back.json.draftId === state.mine.draft.draftId && back.json.versionNumber === 2, "upload back", output(back.result))
+    const { detail, same } = await sameBytes(state.mine.draft.url, json.path)
+    expect(same, "the Draft does not serve the edited download", detail)
+  }],
+  ["miniplan disable and delete stop a Draft serving", async () => {
+    const disabled = await miniplan(["disable", state.mine.report.draftId, "--reason", "e2e"])
+    expect(disabled.code === 0, "disable failed", output(disabled))
+    const report = await fetch(state.mine.report.url, { signal: AbortSignal.timeout(30_000) })
+    expect(report.status === 404, `the disabled Draft answered ${report.status}`)
+    const deleted = await miniplan(["delete", state.mine.draft.draftId])
+    expect(deleted.code === 0, "delete failed", output(deleted))
+    const plan = await fetch(state.mine.draft.url, { signal: AbortSignal.timeout(30_000) })
+    expect(plan.status === 404, `the deleted Draft answered ${plan.status}`)
+    const ids = (await miniplanJson(["list"])).json.map((draft) => draft.draftId)
+    expect(!ids.includes(state.mine.draft.draftId), "the deleted Draft is still listed")
+  }],
+  ["miniplan auth logout removes the saved key", async () => {
+    const logout = await miniplan(["auth", "logout"])
+    expect(logout.code === 0 && logout.stdout.includes("Removed the saved key."), "logout failed", output(logout))
+    const whoami = await miniplan(["whoami"])
+    expect(whoami.code !== 0 && whoami.stderr.includes("miniplan auth login"), "whoami worked with no key", output(whoami))
+    await revokeFromPage(state.mine.token)
+  }],
   ["Drafts are byte-identical after the server, postgres-0 and garage-0 pods are deleted", async () => {
     const report = join(fixtures, "report")
     const served = [
@@ -545,13 +680,13 @@ try {
   rmSync(home, { recursive: true, force: true })
 }
 
-const after = snapshot(realPostplan)
+const after = realState()
 const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((path) => before[path] !== after[path])
 if (changed.length > 0) {
   failed = true
-  console.log(`FAIL  ~/.postplan changed during the run: ${changed.join(", ")}`)
+  console.log(`FAIL  ~/.postplan or ~/.miniplan changed during the run: ${changed.join(", ")}`)
 } else {
-  console.log("pass  ~/.postplan unchanged")
+  console.log("pass  ~/.postplan and ~/.miniplan unchanged")
 }
 
 process.exit(failed ? 1 : 0)

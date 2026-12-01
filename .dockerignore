@@ -9,6 +9,7 @@
 .alchemy
 **/.alchemy
 infra
+packages
 scripts
 *.md
 **/.env

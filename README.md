@@ -1,6 +1,6 @@
 # miniplan
 
-A draft service that speaks the wire protocol of [Postplan](https://www.npmjs.com/package/postplan) `0.0.6`, written in TypeScript and Effect v4 and running in a local kind cluster. The unmodified Postplan CLI works against it: you can check a page, upload it and get back a URL that serves the exact bytes you uploaded.
+A draft service that speaks the wire protocol of [Postplan](https://www.npmjs.com/package/postplan) `0.0.6`, written in TypeScript and Effect v4 and running in a local kind cluster, with its own CLI, `miniplan`. You can check a page, upload it and get back a URL that serves the exact bytes you uploaded. The unmodified Postplan CLI works against it too.
 
 miniplan rehearses **bigplan**, the same service on cloud infrastructure. Each part of the cluster has a cloud counterpart (see the table at the end), and moving to the cloud should need configuration only.
 
@@ -46,7 +46,7 @@ pnpm test
 | `pnpm infra:down` | Delete the cluster and every Draft in it. |
 | `pnpm url` | Print the address. |
 | `pnpm smoke` | Check `/livez`, `/healthz` and `/readyz`. |
-| `pnpm e2e` | Drive the `postplan@0.0.6` CLI against the cluster (see below). |
+| `pnpm e2e` | Drive the `postplan@0.0.6` CLI and our `miniplan` CLI against the cluster (see below). |
 | `pnpm restart-check` | Stop Postgres for 40 seconds and delete the store pods: the server must go not ready without restarting, and a marker row and object must survive. |
 | `pnpm dev` | Run the server on :3000 with Node, outside the cluster. It needs `DATABASE_URL` and the `AWS_*` variables. |
 | `pnpm typecheck`, `pnpm test`, `pnpm build` | Check, test and build. |
@@ -85,6 +85,26 @@ pnpm infra:up
 
 The address is reachable from your tailnet only. `tailscale serve --https=8477 off` stops it.
 
+## The miniplan CLI
+
+`packages/cli` is our own client, published to npm as `miniplan`. Until it is published (#27), run it from this repo:
+
+```sh
+pnpm build
+node packages/cli/dist/main.js auth login
+```
+
+`auth login` prints the key page's address. Open it, press "Generate a new API key", and paste the key at the prompt. The key is saved in `~/.miniplan`, never `~/.postplan`. Then:
+
+```sh
+node packages/cli/dist/main.js whoami
+node packages/cli/dist/main.js check e2e/fixtures/plan.html
+node packages/cli/dist/main.js upload e2e/fixtures/plan.html
+node packages/cli/dist/main.js list
+```
+
+Without `--api-url` it talks to `http://127.0.0.1:4210`. Pass `--api-url https://<machine>.<tailnet>.ts.net:8477` once at login to use the tailnet address. Every command is in [packages/cli/README.md](packages/cli/README.md); it adds `delete` and `disable` to what the Postplan CLI has.
+
 ## Point the Postplan CLI at miniplan
 
 The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.
@@ -115,7 +135,7 @@ The Receipt's URL looks like `http://127.0.0.1:4210/d/<draft-id>` and only opens
 
 `upload` records which Draft a path was published to, in one small file per API URL and path under `~/.postplan/drafts/`. It does not change your credentials. To leave `~/.postplan` alone entirely, run the CLI with `HOME=$(mktemp -d)`.
 
-`pnpm e2e` does all of this and more with the real CLI, with `HOME` set to a temporary folder, and fails if `~/.postplan` changes while it runs. It prints one `pass` line per step.
+`pnpm e2e` does all of this and more with the real Postplan CLI and with ours, with `HOME` set to a temporary folder, and fails if `~/.postplan` or `~/.miniplan` changes while it runs. It prints one `pass` line per step.
 
 ## Deferred to bigplan
 
@@ -144,6 +164,7 @@ The server reads upstream's variable names (`DATABASE_URL`, `AWS_ENDPOINT_URL`, 
 
 ```
 apps/server   Effect v4 HTTP server: db/ (client, migrations), storage/ (DraftStorage), policy/ (HTML Policy), http/
+packages/cli  the miniplan CLI, published to npm as `miniplan`; no runtime dependencies
 infra         Alchemy stack: cluster, namespace, secrets, postgres, garage, workload, exposure. Knobs in app.config.ts.
 e2e           the CLI suite and its fixtures
 scripts       preflight, wait-ready, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper

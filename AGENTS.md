@@ -7,7 +7,7 @@ Read first: `GLOSSARY.md` (use these terms exactly), `docs/adr/` (three decision
 ## Rules
 
 - **Upstream is the spec.** miniplan speaks the wire protocol of `postplan@0.0.6`. Run `pnpm upstream` and read `.upstream/package/src/` before porting a feature. Where the plan and upstream disagree, upstream wins for anything the CLI can observe.
-- **Never touch the real Postplan credentials.** The Postplan CLI writes to `~/.postplan`. Every CLI call in a test or script sets `HOME` to a temporary folder and passes `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`.
+- **Never touch the real credentials.** The Postplan CLI writes to `~/.postplan` and ours to `~/.miniplan`. Every CLI call in a test or script sets `HOME` to a temporary folder and passes the API URL and key (`POSTPLAN_*` or `MINIPLAN_*`). In a test, set `process.env.HOME` and never replace `process.env` itself: `os.homedir()` stops following a replaced one, and writes would land in the real home folder.
 - **Check Effect APIs against the installed package.** Effect v4 is new. Read `node_modules/effect/ai-docs/src/` (worked examples) and the `.d.ts` files before using an API. Do not rely on memory of Effect v3.
 - **Pins are exact.** `effect` and the `@effect/*` packages stay at `4.1.7`, Alchemy at `2.0.0-beta.87`. Upgrades are their own change.
 - **Relative imports end in `.ts`.** Node runs the source directly in development; the build rewrites the extensions.
@@ -33,7 +33,7 @@ pnpm infra:up     # fill .env (env:gen), create or update the kind cluster "mini
 pnpm infra:down   # delete the cluster and every Draft in it
 pnpm url          # print the address
 pnpm smoke        # /livez, /healthz, /readyz
-pnpm e2e          # the postplan@0.0.6 CLI against the cluster, in a temporary HOME
+pnpm e2e          # the postplan@0.0.6 CLI and our miniplan CLI against the cluster, in a temporary HOME
 pnpm restart-check  # marker row and object survive pod restarts; a Postgres outage never restarts the server
 pnpm env:gen      # add missing credentials to the gitignored .env; never changes a set key
 pnpm upstream     # fetch postplan@0.0.6 into .upstream/
@@ -62,6 +62,7 @@ Postgres and Garage run as StatefulSets on volumes that survive pod restarts, no
 
 ```
 apps/server   Effect v4 HTTP server: db/ (client, migrations), storage/ (DraftStorage), http/
+packages/cli  the miniplan CLI (npm `miniplan`): zero runtime dependencies, state in ~/.miniplan
 infra         Alchemy stack: cluster, namespace, secrets, postgres, garage, workload, exposure. Knobs in app.config.ts.
 scripts       preflight, wait-ready, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper
 docs          ADRs, and the archived v1 milestone plan and progress checklist

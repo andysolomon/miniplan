@@ -1,0 +1,36 @@
+{
+  "name": "miniplan",
+  "version": "0.1.0",
+  "description": "Publish static HTML drafts to a miniplan server: npx miniplan upload ./plan.html",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "miniplan": "dist/main.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "NOTICE.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andysolomon/miniplan.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/andysolomon/miniplan#readme",
+  "keywords": ["html", "drafts", "publish", "agents", "cli"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && chmod +x dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepack": "npm run build && cp ../../NOTICE.md NOTICE.md"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
