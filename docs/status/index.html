@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Miniplan Status</title>
+<meta name="color-scheme" content="dark light">
+<style>
+/* Tokens fall back to standalone colors; inside T3 Code html_render they pick up the thread theme. */
+:root{
+  --bg:#000; --fg:var(--foreground,#fff); --dim:var(--muted-foreground,#a1a1aa);
+  --line:var(--border,#27272a); --surface:var(--card,#0e0e11);
+  --hi:#ff2e93; --on-hi:#000; --link:var(--info,#4f9dff); --paper:var(--background,var(--bg)); --ok:var(--success,#3ddc84); --bad:var(--destructive,#ff5a5f); --warn:var(--warning,#ffd23f);
+  --mono:var(--font-mono,"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);
+  --sans:var(--font-sans,"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif);
+  --ease:cubic-bezier(.2,.7,.2,1);
+  /* motion timings: hover 160ms, state change 220ms, entrance 500ms, 60ms between staggered items */
+  --t-micro:160ms; --t-state:220ms; --t-enter:500ms; --stagger:60ms;
+  /* chart series colors (stacked bars, legends); read T3's chart palette inline */
+  --c1:var(--chart-1,#ff2e93); --c2:var(--chart-2,#4f9dff); --c3:var(--chart-3,#2ec4b6); --c4:var(--chart-4,#f5a524);
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:#fbfaf7; --fg:var(--foreground,#141416); --dim:var(--muted-foreground,#5d5d66);
+    --line:var(--border,#e4e2dc); --surface:var(--card,#ffffff);
+    --c1:var(--chart-1,#d1006b); --c2:var(--chart-2,#1f6fd1); --c3:var(--chart-3,#0f8a7e); --c4:var(--chart-4,#b86e00);
+    --hi:#d1006b; --on-hi:#fff; --link:var(--info,#1a62bd); --ok:var(--success,#127f45); --bad:var(--destructive,#c62f34); --warn:var(--warning,#946800);
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{color:var(--fg);font-family:var(--sans);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-wrap:break-word} /* long words wrap instead of widening the page */
+main{max-width:820px;margin:0 auto;padding:8px 0 24px}
+
+/* standalone: delete this block for html_render; keep it for Postplan */
+body{background:var(--bg)}
+main{padding:40px 16px 64px}
+
+.kicker{font-family:var(--mono);font-size:13px;color:var(--hi)}
+h1{font-size:clamp(28px,5.4vw,44px);line-height:1.08;letter-spacing:-.025em;margin:8px 0 14px}
+h1 em{font-style:normal;color:var(--hi)}
+h2{font-size:clamp(20px,3.2vw,25px);letter-spacing:-.015em;line-height:1.25;margin:0 0 6px}
+.lede{font-size:clamp(16px,2.2vw,18px);color:var(--dim);max-width:640px;margin:0}
+section{margin-top:56px}
+.sub{color:var(--dim);margin:0 0 18px;max-width:640px}
+a{color:var(--hi)}
+code{font-family:var(--mono);font-size:.88em;border:1px solid var(--line);border-radius:5px;padding:1px 5px;overflow-wrap:anywhere}
+.note{font-size:13px;color:var(--dim);margin:10px 0 0}
+.wide{overflow-x:auto} /* wrap a wide table so only the table scrolls on phones */
+svg:where(:not(.stage svg)){width:100%;height:auto;display:block} /* captured stills size their own icons */
+svg:not(.spot svg, .stage svg) text{font-family:var(--sans)} /* illustration cards and stills keep their own fonts */
+table{width:100%;border-collapse:collapse;font-size:15px}
+/* numbers line up and don't jitter; body text stays near 65 characters a line */
+table,.packet,.bar .val,.changes td.n{font-variant-numeric:tabular-nums}
+main p,main :where(ul,ol):not([class]) > li{max-width:65ch}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-top:1px solid var(--line)}
+th{font-family:var(--mono);font-size:12px;font-weight:400;color:var(--dim);border-top:none}
+/* table.stack-sm: each row becomes a block under 560px instead of squeezing columns */
+@media (max-width:560px){
+  table.stack-sm tr:first-child{display:none}
+  table.stack-sm tr{display:block;border-top:1px solid var(--line);padding:10px 0}
+  table.stack-sm td{display:block;border:0;padding:2px 0;white-space:normal;overflow-wrap:anywhere}
+  table.stack-sm td:first-child{font-weight:600}
+  table.stack-sm td[data-label]::before{content:attr(data-label) ": ";font-family:var(--mono);font-size:12px;color:var(--dim)} /* name the column when a stacked cell means nothing without it */
+}
+.row{display:grid;grid-template-columns:1fr 24px 1fr;gap:12px;align-items:center;border-top:1px solid var(--line);padding:12px 0}
+.row:last-child{border-bottom:1px solid var(--line)}
+.row .from{font-family:var(--mono);font-size:13px;color:var(--dim)}
+.row .arrow{color:var(--hi);text-align:center}
+/* packet: a dl on a two-column grid, so a wrapped value stays in its column. Keys are dim: colour is for status words only.
+   Words are sans; <code> marks literal values (a revision, a command, a path). One check per line in ul.checks. */
+.packet{margin:0;font-size:15px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px 16px}
+.packet>div{display:grid;grid-template-columns:76px minmax(0,1fr);gap:2px 14px;padding:12px 0;border-top:1px solid var(--line)}
+.packet>div:first-child{border-top:0}
+.packet dt{font-family:var(--mono);font-size:12px;color:var(--dim);padding-top:3px}
+.packet dd{margin:0;overflow-wrap:anywhere}
+.packet code{border:0;padding:0;font-size:13px}
+.packet ul{list-style:none;margin:0;padding:0}
+.packet li+li{margin-top:6px}
+.packet .checks li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px}
+.packet .st{font-family:var(--mono);font-size:12px;font-weight:700;padding-top:3px}
+@media (max-width:520px){.packet>div{grid-template-columns:minmax(0,1fr)}}
+.pass{color:var(--ok)} .fail{color:var(--bad)} .warn{color:var(--warn)} .nr{color:var(--dim)}
+@media (max-width:720px){
+  .row{grid-template-columns:1fr;gap:4px}.row .arrow{display:none}
+}
+
+/* Motion: animate FROM the start state so a still frame shows the finished page.
+   Everything lives behind reduced-motion. No scroll-driven animation.
+   Never animate the h1 or the lede: the answer shows at once. */
+@media (prefers-reduced-motion: no-preference){
+  .row{animation:rise var(--t-enter) var(--ease) backwards;animation-delay:calc(var(--i,0) * var(--stagger))}
+}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes statein{from{opacity:0}} /* tabs and details: opacity only, they are switched often */
+/* .still: put on a figure that shouldn't move */
+.still,.still *{animation:none!important}
+
+/* component: diagram */
+.dd-wrap{width:100%;overflow-x:auto}
+.dd{width:100%;min-width:680px;height:auto;display:block}
+.dd .box{fill:var(--surface);stroke:var(--line);stroke-width:1}
+.dd .box.key{fill:color-mix(in srgb,var(--hi) 10%,var(--surface));stroke:var(--hi);stroke-width:1.5}
+.dd .box.svc{stroke:var(--fg)}
+.dd .box.store{fill:color-mix(in srgb,var(--fg) 5%,transparent);stroke:var(--dim)}
+.dd .box.ext{fill:color-mix(in srgb,var(--fg) 3%,transparent);stroke:var(--dim);stroke-dasharray:2 3}
+.dd .box.opt{fill:color-mix(in srgb,var(--fg) 3%,transparent);stroke:var(--dim);stroke-dasharray:5 4}
+.dd .name{fill:var(--fg);font-family:var(--sans);font-size:13px;font-weight:600}
+.dd .subl{fill:var(--dim);font-family:var(--mono);font-size:11px}
+.dd .wire{fill:none;stroke:var(--dim);stroke-width:1.5}
+.dd .wire.key{stroke:var(--hi)}
+.dd .wire.opt{stroke-dasharray:5 4}
+.dd .tip{fill:var(--dim)} .dd .tip.key{fill:var(--hi)}
+.dd .mask{fill:var(--paper)}
+.dd .lab{fill:var(--dim);font-family:var(--mono);font-size:10px;letter-spacing:.06em}
+.dd .rule{stroke:var(--line);stroke-width:1}
+.dd .legend{fill:var(--dim);font-family:var(--mono);font-size:10px}
+@media print{.dd-wrap{overflow-x:visible}.dd{min-width:0}}
+/* kanban: a column tint and a count chip */
+.dd .kb-col{fill:color-mix(in srgb,var(--fg) 3%,transparent)}
+.dd .kb-chip{fill:none;stroke:var(--dim);stroke-width:1}
+/* gantt: bars by state, day gridlines, the built-up-to-here line */
+.dd .gt-grid{stroke:var(--line);stroke-width:1}
+.dd .gt-bar{fill:color-mix(in srgb,var(--fg) 6%,transparent);stroke:var(--dim);stroke-width:1}
+.dd .gt-bar.done{fill:color-mix(in srgb,var(--fg) 22%,transparent);stroke:var(--fg)}
+.dd .gt-bar.key{fill:color-mix(in srgb,var(--hi) 14%,var(--surface));stroke:var(--hi);stroke-width:1.5}
+.dd .gt-bar.wait{stroke-dasharray:5 4}
+.dd .gt-val{fill:var(--fg);font-family:var(--mono);font-size:10px}
+.dd .gt-now{stroke:var(--fg);stroke-width:1.5;stroke-dasharray:3 3}
+/* BPMN: the pool frame, start and end events, the either-or mark, a data store's lid */
+.dd .bp-pool{fill:none;stroke:var(--line);stroke-width:1}
+.dd .bp-ev{fill:var(--surface);stroke:var(--fg);stroke-width:1.5}
+.dd .bp-ev.bp-end{stroke-width:4}
+.dd .bp-x{fill:none;stroke:var(--fg);stroke-width:1.5}
+.dd .bp-lid{fill:none;stroke:var(--dim);stroke-width:1}
+.dd .bp-lid.ext{stroke-dasharray:2 3}
+.gate{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.gate li{border-bottom:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:4px 16px}
+@media (max-width:560px){.gate li{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+  <!-- figure-plan
+  claim: one slice is built and in review, two can start when it merges, six wait | considered: dd:kanban, dd:schedule-network, dd:unit-grid, kit:stats | pick: dd:kanban | hero
+  claim: the slices run in a fixed order and about 18 working days remain | considered: dd:gantt, dd:schedule-network, dd:timeline, dd:story-map | pick: dd:gantt
+  claim: today a Draft is published through hosted Postplan | considered: dd:swimlane, dd:process, dd:sequence, dd:service-blueprint | pick: dd:swimlane
+  claim: after v1 the same steps land in our own cluster | considered: dd:swimlane, dd:architecture-delta, dd:process, dd:sequence | pick: dd:swimlane
+  claim: what done means | pick: none (a list of commands with no shape)
+  claim: what each story adds | pick: none (a table of facts, one row per story)
+  -->
+  <div class="kicker">miniplan · status on 2026-11-30</div>
+  <h1>Slice 1 of 9 is built and in review. <em>Nothing is stored yet.</em></h1>
+  <p class="lede">An Effect v4 server was built and verified in its own kind cluster, where it answers health checks. The goal has not changed: the unmodified <code>postplan@0.0.6</code> CLI works against miniplan, proven from a clean checkout.</p>
+
+  <section>
+    <h2>One slice is in review, two wait on it, six come later</h2>
+    <p class="sub">Nothing is merged yet. Everything else is blocked until pull request 12 lands.</p>
+    <div class="dd-wrap">
+      <svg class="dd" viewBox="0 0 680 360" role="img" aria-labelledby="kb-title kb-desc">
+        <title id="kb-title">The nine slices by state on 2026-11-30</title>
+        <desc id="kb-desc">Nothing is merged. Slice 1, the walking skeleton, is built and in review as pull request 12. Slices 2 and 9 can start when it merges. The other six wait on earlier slices.</desc>
+        <rect class="kb-col" x="0" y="0" width="158" height="316" rx="6"/><text class="name" x="8" y="22">Merged</text><rect class="kb-chip" x="122" y="8" width="28" height="18" rx="2"/><text class="lab" x="136" y="21" text-anchor="middle">0</text><line class="rule" x1="0" y1="34" x2="158" y2="34"/><text class="subl" x="8" y="66">none yet</text><text class="subl" x="8" y="84">0 of 9 slices</text><rect class="kb-col" x="174" y="0" width="158" height="316" rx="6"/><text class="name" x="182" y="22">In review</text><rect class="kb-chip" x="296" y="8" width="28" height="18" rx="2"/><text class="lab" x="310" y="21" text-anchor="middle">1</text><line class="rule" x1="174" y1="34" x2="332" y2="34"/><rect class="box key" x="182" y="44" width="142" height="56" rx="6"/><text class="name" x="192" y="68">Walking skeleton</text><text class="subl" x="192" y="86">W-000001 · PR #12</text><rect class="kb-col" x="348" y="0" width="158" height="316" rx="6"/><text class="name" x="356" y="22">Waiting on #12</text><rect class="kb-chip" x="470" y="8" width="28" height="18" rx="2"/><text class="lab" x="484" y="21" text-anchor="middle">2</text><line class="rule" x1="348" y1="34" x2="506" y2="34"/><rect class="box opt" x="356" y="44" width="142" height="56" rx="6"/><text class="name" x="366" y="68">Postgres + Garage</text><text class="subl" x="366" y="86">W-000002 · #3</text><rect class="box opt" x="356" y="112" width="142" height="56" rx="6"/><text class="name" x="366" y="136">Register ports</text><text class="subl" x="366" y="154">W-000009 · HITL</text><rect class="kb-col" x="522" y="0" width="158" height="316" rx="6"/><text class="name" x="530" y="22">Later</text><rect class="kb-chip" x="644" y="8" width="28" height="18" rx="2"/><text class="lab" x="658" y="21" text-anchor="middle">6</text><line class="rule" x1="522" y1="34" x2="680" y2="34"/><rect class="box " x="530" y="44" width="142" height="56" rx="6"/><text class="name" x="540" y="68">API Key auth</text><text class="subl" x="540" y="86">W-000003 · #4</text><rect class="box " x="530" y="112" width="142" height="56" rx="6"/><text class="name" x="540" y="136">Check</text><text class="subl" x="540" y="154">W-000004 · #5</text><rect class="box " x="530" y="180" width="142" height="56" rx="6"/><text class="name" x="540" y="204">Upload and serve</text><text class="subl" x="540" y="222">W-000005 · #6</text><rect class="box " x="530" y="248" width="142" height="56" rx="6"/><text class="name" x="540" y="272">+3 more</text><text class="subl" x="540" y="290">W-000006 to 08</text><line class="rule" x1="0" y1="328" x2="680" y2="328"/><rect class="box key" x="0" y="338" width="16" height="12" rx="2"/><text class="legend" x="22" y="348">BUILT, IN REVIEW</text><rect class="box opt" x="168" y="338" width="16" height="12" rx="2"/><text class="legend" x="190" y="348">CAN START WHEN #12 MERGES</text><rect class="box" x="400" y="338" width="16" height="12" rx="2"/><text class="legend" x="422" y="348">WAITS ON AN EARLIER SLICE</text>
+      </svg>
+    </div>
+    <p class="note">Sources: <a href="https://github.com/andysolomon/miniplan/issues/1" target="_blank" rel="noopener noreferrer">the PRD, issue #1</a>, and <a href="https://github.com/andysolomon/miniplan/pull/12" target="_blank" rel="noopener noreferrer">pull request 12</a>, whose CI run passed on 2026-11-30.</p>
+  </section>
+
+  <section>
+    <h2>The slices run in a line, and about 18 working days remain</h2>
+    <p class="sub">An estimate from the size labels, not a commitment: S is 1 day, M is 2, L is 4.</p>
+    <div class="dd-wrap">
+      <svg class="dd" viewBox="0 0 680 364" role="img" aria-labelledby="gt-title gt-desc">
+        <title id="gt-title">Estimated order of the nine slices, in working days</title>
+        <desc id="gt-desc">Slice 1 takes days 0 to 2 and is built. Slice 2 follows for four days and is next. Slices 3, 4 and 5 follow in a line. Slices 6 and 7 run side by side, then slice 8 closes at day 20. Slice 9 is one day and can run any time after slice 1.</desc>
+        <line class="gt-grid" x1="196" y1="28" x2="196" y2="320"/><text class="lab" x="196" y="18" text-anchor="middle">DAY 0</text><line class="gt-grid" x1="292" y1="28" x2="292" y2="320"/><text class="lab" x="292" y="18" text-anchor="middle">4</text><line class="gt-grid" x1="388" y1="28" x2="388" y2="320"/><text class="lab" x="388" y="18" text-anchor="middle">8</text><line class="gt-grid" x1="484" y1="28" x2="484" y2="320"/><text class="lab" x="484" y="18" text-anchor="middle">12</text><line class="gt-grid" x1="580" y1="28" x2="580" y2="320"/><text class="lab" x="580" y="18" text-anchor="middle">16</text><line class="gt-grid" x1="676" y1="28" x2="676" y2="320"/><text class="lab" x="676" y="18" text-anchor="end">20</text><line class="rule" x1="0" y1="28" x2="680" y2="28"/><text class="name" x="0" y="53">1 · Walking skeleton</text><rect class="gt-bar done" x="196" y="38" width="48" height="20" rx="4"/><text class="gt-val" x="220" y="52" text-anchor="middle">2d</text><text class="name" x="0" y="85">2 · Postgres + Garage</text><rect class="gt-bar key" x="244" y="70" width="96" height="20" rx="4"/><text class="gt-val" x="292" y="84" text-anchor="middle">4d</text><text class="name" x="0" y="117">3 · API Key auth</text><rect class="gt-bar " x="340" y="102" width="48" height="20" rx="4"/><text class="gt-val" x="364" y="116" text-anchor="middle">2d</text><text class="name" x="0" y="149">4 · Check</text><rect class="gt-bar " x="388" y="134" width="96" height="20" rx="4"/><text class="gt-val" x="436" y="148" text-anchor="middle">4d</text><text class="name" x="0" y="181">5 · Upload and serve</text><rect class="gt-bar " x="484" y="166" width="96" height="20" rx="4"/><text class="gt-val" x="532" y="180" text-anchor="middle">4d</text><text class="name" x="0" y="213">6 · Multi-page Drafts</text><rect class="gt-bar " x="580" y="198" width="48" height="20" rx="4"/><text class="gt-val" x="604" y="212" text-anchor="middle">2d</text><text class="name" x="0" y="245">7 · Manage Drafts</text><rect class="gt-bar " x="580" y="230" width="48" height="20" rx="4"/><text class="gt-val" x="604" y="244" text-anchor="middle">2d</text><text class="name" x="0" y="277">8 · Exit gate</text><rect class="gt-bar " x="628" y="262" width="48" height="20" rx="4"/><text class="gt-val" x="652" y="276" text-anchor="middle">2d</text><text class="name" x="0" y="309">9 · Register ports</text><rect class="gt-bar wait" x="244" y="294" width="24" height="20" rx="4"/><text class="gt-val" x="256" y="308" text-anchor="middle">1d</text><line class="gt-now" x1="244" y1="28" x2="244" y2="320"/><line class="rule" x1="0" y1="332" x2="680" y2="332"/><rect class="gt-bar done" x="0" y="342" width="16" height="12" rx="2"/><text class="legend" x="22" y="352">BUILT</text><rect class="gt-bar key" x="80" y="342" width="16" height="12" rx="2"/><text class="legend" x="102" y="352">NEXT</text><rect class="gt-bar" x="156" y="342" width="16" height="12" rx="2"/><text class="legend" x="178" y="352">LATER</text><rect class="gt-bar wait" x="236" y="342" width="16" height="12" rx="2"/><text class="legend" x="258" y="352">NEEDS A PERSON</text><line class="gt-now" x1="388" y1="342" x2="388" y2="354"/><text class="legend" x="396" y="352">BUILT UP TO HERE</text>
+      </svg>
+    </div>
+    <p class="note">Longest path: 2 + 4 + 2 + 4 + 4 + 2 + 2 = 20 days, with slices 6 and 7 side by side. Slice 1 is built, so 18 remain. Slice 1 itself was built in one day against its 2-day estimate. No calendar dates are set.</p>
+  </section>
+
+  <section>
+    <h2>Before: a Draft is published through hosted Postplan</h2>
+    <p class="sub">This is the process miniplan copies. The service and its stores are not ours.</p>
+    <div class="dd-wrap">
+      <svg class="dd" viewBox="0 0 680 348" role="img" aria-labelledby="before-title before-desc">
+        <title id="before-title">Publishing a Draft today, through hosted Postplan</title>
+        <desc id="before-desc">The agent writes a page. The Postplan CLI checks it against postplan.dev over HTTPS, which runs the HTML Policy. With Issues the agent fixes the page. When it is ready the CLI uploads it, postplan.dev stores the Version in its own Postgres and bucket, and returns a Receipt. The agent opens the URL and gets the same bytes.</desc>
+        <defs>
+          <marker id="before-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="tip" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="before-tip-key" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="tip key" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <rect class="bp-pool" x="0" y="8" width="680" height="296" rx="6"/><line class="rule" x1="0" y1="88" x2="680" y2="88"/><line class="rule" x1="0" y1="160" x2="680" y2="160"/><line class="rule" x1="0" y1="232" x2="680" y2="232"/><path class="wire" d="M89 56 L100 56" marker-end="url(#before-tip)"/><path class="wire" d="M204 56 L208 56 Q212 56 212 60 L212 120 Q212 124 216 124 L220 124" marker-end="url(#before-tip)"/><path class="wire" d="M272.0 148.0 L272.0 172.0" marker-end="url(#before-tip)"/><path class="wire" d="M324 196 L348 196" marker-end="url(#before-tip)"/><path class="wire" d="M364 180 L364 26 Q364 18 356 18 L159 18 Q152.0 18 152 25 L152.0 32.0" marker-end="url(#before-tip)"/><path class="wire" d="M380 196 L386 196 Q392 196 392 190 L392 130 Q392 124 398 124 L404 124" marker-end="url(#before-tip)"/><path class="wire" d="M456.0 148.0 L456.0 172.0" marker-end="url(#before-tip)"/><path class="wire opt" d="M456.0 220.0 L456.0 244.0" marker-end="url(#before-tip)"/><path class="wire opt" d="M508 208 L584 208 Q592.0 208 592 216 L592.0 244.0" marker-end="url(#before-tip)"/><path class="wire" d="M508 184 L552 184 Q560.0 184 560 176 L560.0 80.0" marker-end="url(#before-tip)"/><path class="wire" d="M628 56 L649 56" marker-end="url(#before-tip)"/><text class="lab" x="8" y="24">AGENT</text><text class="lab" x="8" y="104">POSTPLAN CLI</text><text class="lab" x="8" y="176">POSTPLAN.DEV · HOSTED</text><text class="lab" x="8" y="248">ITS POSTGRES + BUCKET</text><rect class="mask" x="369" y="50" width="48" height="14"/><text class="lab" x="372" y="60">ISSUES</text><rect class="mask" x="397" y="154" width="41" height="14"/><text class="lab" x="400" y="164">READY</text><rect class="mask" x="565" y="118" width="55" height="14"/><text class="lab" x="568" y="128">RECEIPT</text><rect class="mask" x="277" y="154" width="41" height="14"/><text class="lab" x="280" y="164">HTTPS</text><rect class="mask" x="461" y="154" width="41" height="14"/><text class="lab" x="464" y="164">HTTPS</text><circle class="bp-ev" cx="80" cy="56" r="9"/><circle class="bp-ev bp-end" cx="660" cy="56" r="9"/><rect class="box " x="100" y="32" width="104" height="48" rx="6"/><text class="name" x="152" y="52" text-anchor="middle">Write page</text><text class="subl" x="152" y="69" text-anchor="middle">the agent</text><rect class="box " x="220" y="100" width="104" height="48" rx="6"/><text class="name" x="272" y="120" text-anchor="middle">check</text><text class="subl" x="272" y="137" text-anchor="middle">no publish</text><rect class="box ext" x="220" y="172" width="104" height="48" rx="6"/><text class="name" x="272" y="192" text-anchor="middle">Run Policy</text><text class="subl" x="272" y="209" text-anchor="middle">theirs</text><path class="box ext" d="M364 180 L380 196 L364 212 L348 196 z"/><path class="bp-x" d="M359 191 L369 201 M369 191 L359 201"/><rect class="box " x="404" y="100" width="104" height="48" rx="6"/><text class="name" x="456" y="120" text-anchor="middle">upload</text><text class="subl" x="456" y="137" text-anchor="middle">sends Pages</text><rect class="box ext" x="404" y="172" width="104" height="48" rx="6"/><text class="name" x="456" y="192" text-anchor="middle">Store Version</text><text class="subl" x="456" y="209" text-anchor="middle">theirs</text><path class="box ext" d="M404 250 a52 6 0 0 1 104 0 v36 a52 6 0 0 1 -104 0 z"/><path class="bp-lid ext" d="M404 250 a52 6 0 0 0 104 0"/><text class="name" x="456" y="272" text-anchor="middle">Postgres</text><text class="subl" x="456" y="286" text-anchor="middle">rows</text><path class="box ext" d="M524 250 a52 6 0 0 1 104 0 v36 a52 6 0 0 1 -104 0 z"/><path class="bp-lid ext" d="M524 250 a52 6 0 0 0 104 0"/><text class="name" x="576" y="272" text-anchor="middle">Bucket</text><text class="subl" x="576" y="286" text-anchor="middle">HTML bytes</text><rect class="box " x="524" y="32" width="104" height="48" rx="6"/><text class="name" x="576" y="52" text-anchor="middle">Open the URL</text><text class="subl" x="576" y="69" text-anchor="middle">same bytes</text><line class="rule" x1="0" y1="316" x2="680" y2="316"/><circle class="bp-ev" cx="7" cy="332" r="6"/><text class="legend" x="20" y="336">START</text><circle class="bp-ev bp-end" cx="78" cy="332" r="6"/><text class="legend" x="91" y="336">END</text><path class="box" d="M136 324 L144 332 L136 340 L128 332 z"/><text class="legend" x="150" y="336">EITHER-OR</text><path class="wire opt" d="M224 332 H252"/><text class="legend" x="258" y="336">WRITES DATA</text><rect class="box ext" x="350" y="326" width="16" height="12" rx="2"/><text class="legend" x="372" y="336">RUNS OUTSIDE OUR SYSTEM</text>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <h2>After: the same steps land in our own cluster</h2>
+    <p class="sub">The agent and the CLI do not change. Only the address does, and behind it everything is ours.</p>
+    <div class="dd-wrap">
+      <svg class="dd" viewBox="0 0 680 348" role="img" aria-labelledby="after-title after-desc">
+        <title id="after-title">Publishing a Draft after miniplan v1</title>
+        <desc id="after-desc">The agent writes a page. The Postplan CLI checks it against the miniplan server on local port 4210, which runs the HTML Policy. With Issues the agent fixes the page. When it is ready the CLI uploads it, the miniplan server stores the Version in Postgres and Garage inside the kind cluster, and returns a Receipt. The agent opens the URL and gets the same bytes.</desc>
+        <defs>
+          <marker id="after-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="tip" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="after-tip-key" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="tip key" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <rect class="bp-pool" x="0" y="8" width="680" height="296" rx="6"/><line class="rule" x1="0" y1="88" x2="680" y2="88"/><line class="rule" x1="0" y1="160" x2="680" y2="160"/><line class="rule" x1="0" y1="232" x2="680" y2="232"/><path class="wire" d="M89 56 L100 56" marker-end="url(#after-tip)"/><path class="wire" d="M204 56 L208 56 Q212 56 212 60 L212 120 Q212 124 216 124 L220 124" marker-end="url(#after-tip)"/><path class="wire key" d="M272.0 148.0 L272.0 172.0" marker-end="url(#after-tip-key)"/><path class="wire" d="M324 196 L348 196" marker-end="url(#after-tip)"/><path class="wire" d="M364 180 L364 26 Q364 18 356 18 L159 18 Q152.0 18 152 25 L152.0 32.0" marker-end="url(#after-tip)"/><path class="wire" d="M380 196 L386 196 Q392 196 392 190 L392 130 Q392 124 398 124 L404 124" marker-end="url(#after-tip)"/><path class="wire key" d="M456.0 148.0 L456.0 172.0" marker-end="url(#after-tip-key)"/><path class="wire opt" d="M456.0 220.0 L456.0 244.0" marker-end="url(#after-tip)"/><path class="wire opt" d="M508 208 L584 208 Q592.0 208 592 216 L592.0 244.0" marker-end="url(#after-tip)"/><path class="wire" d="M508 184 L552 184 Q560.0 184 560 176 L560.0 80.0" marker-end="url(#after-tip)"/><path class="wire" d="M628 56 L649 56" marker-end="url(#after-tip)"/><text class="lab" x="8" y="24">AGENT</text><text class="lab" x="8" y="104">POSTPLAN CLI</text><text class="lab" x="8" y="176">MINIPLAN SERVER · KIND</text><text class="lab" x="8" y="248">POSTGRES + GARAGE · KIND</text><rect class="mask" x="369" y="50" width="48" height="14"/><text class="lab" x="372" y="60">ISSUES</text><rect class="mask" x="397" y="154" width="41" height="14"/><text class="lab" x="400" y="164">READY</text><rect class="mask" x="565" y="118" width="55" height="14"/><text class="lab" x="568" y="128">RECEIPT</text><rect class="mask" x="277" y="154" width="83" height="14"/><text class="lab" x="280" y="164">LOCAL :4210</text><rect class="mask" x="461" y="154" width="83" height="14"/><text class="lab" x="464" y="164">LOCAL :4210</text><circle class="bp-ev" cx="80" cy="56" r="9"/><circle class="bp-ev bp-end" cx="660" cy="56" r="9"/><rect class="box " x="100" y="32" width="104" height="48" rx="6"/><text class="name" x="152" y="52" text-anchor="middle">Write page</text><text class="subl" x="152" y="69" text-anchor="middle">the agent</text><rect class="box " x="220" y="100" width="104" height="48" rx="6"/><text class="name" x="272" y="120" text-anchor="middle">check</text><text class="subl" x="272" y="137" text-anchor="middle">no publish</text><rect class="box svc" x="220" y="172" width="104" height="48" rx="6"/><text class="name" x="272" y="192" text-anchor="middle">Run Policy</text><text class="subl" x="272" y="209" text-anchor="middle">issue #5</text><path class="box svc" d="M364 180 L380 196 L364 212 L348 196 z"/><path class="bp-x" d="M359 191 L369 201 M369 191 L359 201"/><rect class="box " x="404" y="100" width="104" height="48" rx="6"/><text class="name" x="456" y="120" text-anchor="middle">upload</text><text class="subl" x="456" y="137" text-anchor="middle">sends Pages</text><rect class="box svc" x="404" y="172" width="104" height="48" rx="6"/><text class="name" x="456" y="192" text-anchor="middle">Store Version</text><text class="subl" x="456" y="209" text-anchor="middle">issue #6</text><path class="box store" d="M404 250 a52 6 0 0 1 104 0 v36 a52 6 0 0 1 -104 0 z"/><path class="bp-lid store" d="M404 250 a52 6 0 0 0 104 0"/><text class="name" x="456" y="272" text-anchor="middle">Postgres</text><text class="subl" x="456" y="286" text-anchor="middle">issue #3</text><path class="box store" d="M524 250 a52 6 0 0 1 104 0 v36 a52 6 0 0 1 -104 0 z"/><path class="bp-lid store" d="M524 250 a52 6 0 0 0 104 0"/><text class="name" x="576" y="272" text-anchor="middle">Garage</text><text class="subl" x="576" y="286" text-anchor="middle">issue #3</text><rect class="box " x="524" y="32" width="104" height="48" rx="6"/><text class="name" x="576" y="52" text-anchor="middle">Open the URL</text><text class="subl" x="576" y="69" text-anchor="middle">same bytes</text><line class="rule" x1="0" y1="316" x2="680" y2="316"/><circle class="bp-ev" cx="7" cy="332" r="6"/><text class="legend" x="20" y="336">START</text><circle class="bp-ev bp-end" cx="78" cy="332" r="6"/><text class="legend" x="91" y="336">END</text><path class="box" d="M136 324 L144 332 L136 340 L128 332 z"/><text class="legend" x="150" y="336">EITHER-OR</text><path class="wire opt" d="M224 332 H252"/><text class="legend" x="258" y="336">WRITES DATA</text><path class="wire key" d="M350 332 H378"/><text class="legend" x="384" y="336">NOW GOES TO OUR CLUSTER</text>
+      </svg>
+    </div>
+    <p class="note">On 2026-11-30 only the server and the stack that deploys it exist; the cluster is brought up on demand. The issue number on each box is the story that builds it. Slugs, web sign-in and rate limits are left out of both pictures; miniplan defers them.</p>
+  </section>
+
+  <section>
+    <h2>Done means five commands pass from a fresh clone</h2>
+    <p class="sub">The last one drives the real Postplan CLI against the cluster.</p>
+    <ul class="gate">
+      <li><code>pnpm install</code><span>Dependencies install from the lockfile.</span></li>
+      <li><code>pnpm typecheck</code><span>The server and the infra code typecheck.</span></li>
+      <li><code>pnpm test</code><span>Unit and integration tests pass.</span></li>
+      <li><code>pnpm infra:up</code><span>The cluster, Postgres, Garage and the server come up.</span></li>
+      <li><code>pnpm e2e</code><span>Check, upload, re-upload, folder upload, list, favorite and download pass, and served bytes still match after every pod is deleted.</span></li>
+    </ul>
+    <p class="note">Today the first four exist and pass for slice 1. <code>pnpm e2e</code> arrives with slice 3.</p>
+  </section>
+
+  <section>
+    <h2>What each story adds</h2>
+    <p class="sub">Each row links to its issue, which holds the acceptance criteria.</p>
+    <div class="wide"><table class="stack-sm"><tr><th>story</th><th>state</th><th>adds</th><th>waits on</th><th>size</th></tr><tr><td><a href="https://github.com/andysolomon/miniplan/issues/2" target="_blank" rel="noopener noreferrer">W-000001</a> Walking skeleton</td><td data-label="state">In review</td><td data-label="adds">An Effect v4 server in its own kind cluster, health checks, CI.</td><td data-label="waits on">nothing</td><td data-label="size">M, 2d</td></tr><tr><td><a href="https://github.com/andysolomon/miniplan/issues/3" target="_blank" rel="noopener noreferrer">W-000002</a> Postgres and Garage, with persistence</td><td data-label="state">Waiting on PR #12</td><td data-label="adds">The two stores on persistent volumes, the first migration, the storage boundary.</td><td data-label="waits on">#2</td><td data-label="size">L, 4d</td></tr><tr><td><a href="https://github.com/andysolomon/miniplan/issues/4" target="_blank" rel="noopener noreferrer">W-000003</a> API Key auth</td><td data-label="state">Later</td><td data-label="adds">The Bootstrap Key, whoami, mint and revoke, and the end-to-end runner.</td><td data-label="waits on">#3</td><td data-label="size">M, 2d</td></tr><tr><td><a href="https://github.com/andysolomon/miniplan/issues/5" target="_blank" rel="noopener noreferrer">W-000004</a> Check</td><td data-label="state">Later</td><td data-label="adds">The HTML Policy and the check route.</td><td data-label="waits on">#4</td><td data-label="size">L, 4d</td></tr><tr><td><a href="https://github.com/andysolomon/miniplan/issues/6" target="_blank" rel="noopener noreferrer">W-000005</a> Upload and serve a single-page Draft</td><td data-label="state">Later</td><td data-label="adds">Upload, Versions, the Receipt, and serving bytes back unchanged.</td><td data-label="waits on">#5</td><td data-label="size">L, 4d</td></tr><tr><td><a href="https://github.com/andysolomon/miniplan/issues/7" target="_blank" rel="noopener noreferrer">W-000006</a> Multi-page Drafts</td><td data-label="state">Later</td><td data-label="adds">Folder upload and Page serving.</td><td data-label="waits on">#6</td><td data-label="size">M, 2d</td></tr><tr><td><a href="https://github.com/andysolomon/miniplan/issues/8" target="_blank" rel="noopener noreferrer">W-000007</a> Manage Drafts</td><td data-label="state">Later</td><td data-label="adds">List, Favorite, download, delete, disable.</td><td data-label="waits on">#6</td><td data-label="size">M, 2d</td></tr><tr><td><a href="https://github.com/andysolomon/miniplan/issues/9" target="_blank" rel="noopener noreferrer">W-000008</a> Exit gate</td><td data-label="state">Later</td><td data-label="adds">The full end-to-end run from a clean checkout, and clean failures for deferred features.</td><td data-label="waits on">#7, #8</td><td data-label="size">M, 2d</td></tr><tr><td><a href="https://github.com/andysolomon/miniplan/issues/10" target="_blank" rel="noopener noreferrer">W-000009</a> Register miniplan elsewhere</td><td data-label="state">Waiting on PR #12</td><td data-label="adds">Rows in the platform catalog and the template port table. Needs a person.</td><td data-label="waits on">#2</td><td data-label="size">S, 1d</td></tr></table></div>
+    <p class="note">The task-level plan is <code>plans/miniplan-v1.md</code> in the repository, and the vocabulary is <code>GLOSSARY.md</code>. This page is rebuilt when a slice merges; its source is <code>docs/status/</code>.</p>
+  </section>
+</main>
+</body>
+</html>
