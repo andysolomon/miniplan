@@ -236,16 +236,22 @@ Folder upload, extra Pages per Version, and serving by file name, clean URL and 
 
 ### Acceptance criteria
 
-- [ ] A folder upload's Receipt lists every Page
-- [ ] `/details.html`, `/details` and `/docs/` serve the right files; `/docs` redirects; `/v/1/details` pins
-- [ ] A folder without `index.html`, a reserved Page path, and more than 50 Pages are each refused
+- [x] A folder upload's Receipt lists every Page
+- [x] `/details.html`, `/details` and `/docs/` serve the right files; `/docs` redirects; `/v/1/details` pins
+- [x] A folder without `index.html`, a reserved Page path, and more than 50 Pages are each refused
 
 ### Tasks
 
-- [ ] 6.1 `src/policy/html-policy.ts`: page-path rules, the combined hash and the page limit from upstream's `validateUpload`.
+- [x] 6.1 `src/policy/html-policy.ts`: page-path rules, the combined hash and the page limit from upstream's `validateUpload`. Landed with Phase 4.
 - [x] 6.2 `src/domain/uploads.ts`: write `draft_pages` rows and one object per extra Page. Landed with Phase 5.
 - [x] 6.3 `src/http/serve.ts`: resolve Page paths, clean URLs and directory indexes. Landed with Phase 5.
-- [ ] 6.4 `test/multi-page.test.ts`, `e2e/fixtures/report/`, and the folder steps in `e2e/run.mjs`.
+- [x] 6.4 `test/multi-page.test.ts`, `e2e/fixtures/report/`, and the folder steps in `e2e/run.mjs`.
+
+### Found while porting
+
+- The HTML Policy port of Phase 4 already held `validateUpload` whole, page paths and limits included, so Phase 6 added tests and no server code.
+- The combined hash sorts its manifest, so a folder sent in a different order is the same Version.
+- The online and offline comparison in e2e now checks `report/` too, so the folder path of both validators is compared.
 
 ---
 

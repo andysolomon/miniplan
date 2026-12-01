@@ -245,7 +245,7 @@ const steps = [
     state.badSummary = `${errors.length} errors, drafts ${draftsBefore} -> ${draftsAfter}`
   }],
   ["the server's Issues equal the CLI's offline validator's for every fixture", async () => {
-    for (const name of readdirSync(fixtures).filter((file) => file.endsWith(".html")).sort()) {
+    for (const name of [...readdirSync(fixtures).filter((file) => file.endsWith(".html")).sort(), "report"]) {
       const path = join(fixtures, name)
       const online = await checkJson([path])
       const offline = await checkJson([path, "--api-url", unreachableApiUrl])
@@ -311,6 +311,38 @@ const steps = [
     expect(receipt.status === 422 && receipt.issues?.length > 0, "expected 422 with Issues", output(result))
     const draftsAfter = await psql("SELECT count(*) FROM drafts")
     expect(draftsAfter === draftsBefore, `drafts went from ${draftsBefore} to ${draftsAfter}`)
+  }],
+  ["upload report/ --new makes one Version whose Receipt lists every Page", async () => {
+    // The trailing slash is how the issue's Verify line spells the folder.
+    const { receipt, result } = await uploadJson([`${join(fixtures, "report")}/`, "--new"])
+    expect(result.code === 0 && receipt.ok === true, "folder upload was not ok", output(result))
+    expect(receipt.action === "created" && receipt.versionNumber === 1, "folder upload is not a new Version 1", output(result))
+    const paths = (receipt.pages ?? []).map((page) => page.path)
+    const expected = ["details.html", "docs/index.html", "index.html"]
+    expect(JSON.stringify(paths) === JSON.stringify(expected), `pages are ${JSON.stringify(paths)}`, output(result))
+    expect(new URL(receipt.versionUrl).pathname === `/d/${receipt.draftId}/v/1/`, `versionUrl is ${receipt.versionUrl}`)
+    state.report = receipt
+  }],
+  ["each Page is served by file name, clean URL and directory index", async () => {
+    const root = state.report.url
+    const report = join(fixtures, "report")
+    for (
+      const [url, file] of [
+        [`${root}/`, "index.html"],
+        [`${root}/details.html`, "details.html"],
+        [`${root}/details`, "details.html"],
+        [`${root}/docs/`, "docs/index.html"],
+        [`${root}/v/1/details`, "details.html"]
+      ]
+    ) {
+      const { detail, same } = await sameBytes(url, join(report, file))
+      expect(same, `curl ${url} | cmp - ${file} failed`, detail)
+    }
+    for (const [from, to] of [[root, `${root}/`], [`${root}/docs`, `${root}/docs/`]]) {
+      const response = await fetch(from, { redirect: "manual", signal: AbortSignal.timeout(30_000) })
+      const location = new URL(response.headers.get("location") ?? "", from).href
+      expect(response.status === 302 && location === to, `${from} answered ${response.status} to ${location}`)
+    }
   }]
 ]
 
