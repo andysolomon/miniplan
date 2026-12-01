@@ -1,5 +1,5 @@
 {
-  "name": "miniplan",
+  "name": "miniplan-workspace",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter ./apps/server dev",
-    "build": "pnpm --filter ./apps/server build",
+    "build": "pnpm -r build",
     "start": "pnpm --filter ./apps/server start",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",

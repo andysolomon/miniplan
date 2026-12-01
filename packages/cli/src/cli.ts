@@ -1,0 +1,512 @@
+import fs from "node:fs"
+import path from "node:path"
+import { parseArgs } from "node:util"
+import { CliError, NetworkError } from "./errors.ts"
+import { formatBytes, formatIssue, type Issue, parseDraftRef, shellQuote, timeAgo, uniquePath } from "./format.ts"
+import { requestJson } from "./http.ts"
+import { collectMetadata, readUploadSource } from "./source.ts"
+import {
+  defaultApiUrl,
+  findDraftBinding,
+  readAuth,
+  removeCredentials,
+  saveCredentials,
+  saveDraftBinding,
+  sha256
+} from "./state.ts"
+
+/**
+ * The `miniplan` CLI, ported from upstream's `bin/postplan.js` (MIT, see
+ * NOTICE.md). It speaks the same API, keeps its state in `~/.miniplan`, reads
+ * `MINIPLAN_API_URL` and `MINIPLAN_API_KEY`, and adds `delete` and `disable`.
+ */
+
+export interface Io {
+  readonly out: (line: string) => void
+  readonly err: (line: string) => void
+  /** Reads one line typed at a prompt, or "" when input closes first. */
+  readonly prompt: (question: string) => Promise<string>
+}
+
+export const help = `miniplan: publish static HTML drafts to a miniplan server.
+
+Usage: miniplan <command> [options]
+
+Commands:
+  auth login              Paste a key from <server>/cli/auth and save it
+  auth set <key>          Save a key
+  auth logout             Remove the saved key
+  whoami                  Show the Account and key in use
+  check [path]            Validate a page or folder without publishing
+  upload <path>           Publish a page, or a folder of pages with an index.html
+  list                    List your Drafts
+  favorite <draft>        Pin a Draft to the top of the list
+  unfavorite <draft>      Unpin it
+  download <draft>        Save a Draft's HTML to a new file, to edit and upload again
+  delete <draft>          Delete a Draft; its URL stops serving
+  disable <draft>         Stop serving a Draft but keep it
+
+<draft> is a Draft id or a Draft URL.
+
+Options:
+  --api-url <url>         Server address (default: MINIPLAN_API_URL, the saved one, or ${defaultApiUrl})
+  --json                  Print JSON
+  --draft <id>            upload: update this Draft
+  --new                   upload: always create a new Draft
+  --description <text>    upload: a short description
+  --reason <text>         disable: why
+  -v, --version           Print the version
+  -h, --help              Print this help
+
+Keys come from MINIPLAN_API_KEY or ~/.miniplan/credentials.json.`
+
+const options = {
+  "api-url": { type: "string" },
+  json: { type: "boolean" },
+  draft: { type: "string" },
+  new: { type: "boolean" },
+  description: { type: "string" },
+  reason: { type: "string" },
+  version: { type: "boolean", short: "v" },
+  help: { type: "boolean", short: "h" }
+} as const
+
+type Flags = {
+  readonly "api-url"?: string | undefined
+  readonly json?: boolean | undefined
+  readonly draft?: string | undefined
+  readonly new?: boolean | undefined
+  readonly description?: string | undefined
+  readonly reason?: string | undefined
+}
+
+/** Which options each command takes; anything else is refused. */
+const accepts: Record<string, ReadonlyArray<keyof Flags>> = {
+  "auth login": ["api-url"],
+  "auth set": ["api-url"],
+  "auth logout": [],
+  whoami: ["api-url", "json"],
+  check: ["api-url", "json"],
+  upload: ["api-url", "json", "draft", "new", "description"],
+  list: ["api-url", "json"],
+  favorite: ["api-url"],
+  unfavorite: ["api-url"],
+  download: ["api-url", "json"],
+  delete: ["api-url", "json"],
+  disable: ["api-url", "json", "reason"]
+}
+
+/** Runs one command. Resolves with the exit code; throws only on a bug. */
+export const run = async (argv: ReadonlyArray<string>, io: Io, version: string): Promise<number> => {
+  try {
+    return await dispatch(argv, io, version)
+  } catch (error) {
+    if (error instanceof CliError) {
+      io.err(error.message)
+      return 1
+    }
+    throw error
+  }
+}
+
+const dispatch = async (argv: ReadonlyArray<string>, io: Io, version: string): Promise<number> => {
+  let parsed
+  try {
+    parsed = parseArgs({ args: [...argv], options, allowPositionals: true, strict: true })
+  } catch (error) {
+    throw new CliError(`${error instanceof Error ? error.message : String(error)}\nRun: miniplan --help`)
+  }
+  const { positionals, values } = parsed
+  if (values.version) {
+    io.out(version)
+    return 0
+  }
+  const [first, ...rest] = positionals
+  if (values.help || first === undefined || first === "help") {
+    io.out(help)
+    return 0
+  }
+  const command = first === "auth" ? `auth ${rest.shift() ?? ""}` : first
+  const allowed = accepts[command]
+  if (allowed === undefined) throw new CliError(`Unknown command: ${command.trim()}\nRun: miniplan --help`)
+  for (const name of Object.keys(values) as Array<keyof typeof values>) {
+    if (name === "version" || name === "help") continue
+    if (!allowed.includes(name)) throw new CliError(`${command} does not take --${name}`)
+  }
+  const ctx = new Context(io, version, values)
+  const one = (label: string) => {
+    if (rest.length !== 1) throw new CliError(`Usage: miniplan ${command} <${label}>`)
+    return rest[0]!
+  }
+  const none = () => {
+    if (rest.length > 0) throw new CliError(`${command} takes no argument: ${rest.join(" ")}`)
+  }
+
+  switch (command) {
+    case "auth login":
+      none()
+      return ctx.login()
+    case "auth set":
+      return ctx.set(one("api-key"))
+    case "auth logout":
+      none()
+      return ctx.logout()
+    case "whoami":
+      none()
+      return ctx.whoami()
+    case "check":
+      if (rest.length > 1) throw new CliError("Usage: miniplan check [path]")
+      return ctx.check(rest[0])
+    case "upload":
+      return ctx.upload(one("path"))
+    case "list":
+      none()
+      return ctx.list()
+    case "favorite":
+      return ctx.favorite(one("draft"), true)
+    case "unfavorite":
+      return ctx.favorite(one("draft"), false)
+    case "download":
+      return ctx.download(one("draft"))
+    case "delete":
+      return ctx.remove(one("draft"))
+    case "disable":
+      return ctx.disable(one("draft"))
+    default:
+      throw new CliError(`Unknown command: ${command}`)
+  }
+}
+
+class Context {
+  private readonly io: Io
+  private readonly version: string
+  private readonly flags: Flags
+
+  constructor(io: Io, version: string, flags: Flags) {
+    this.io = io
+    this.version = version
+    this.flags = flags
+  }
+
+  private get userAgent() {
+    return `miniplan/${this.version}`
+  }
+
+  private auth(requireApiKey = true) {
+    return readAuth(this.flags["api-url"], { requireApiKey })
+  }
+
+  private request(url: string, init: Omit<Parameters<typeof requestJson>[1], "userAgent">) {
+    return requestJson(url, { ...init, userAgent: this.userAgent })
+  }
+
+  private json(value: unknown) {
+    this.io.out(JSON.stringify(value, null, 2))
+  }
+
+  /** The flag that names a non-default server in a command we print. */
+  private apiUrlFlag(apiUrl: string) {
+    return apiUrl === defaultApiUrl ? null : `--api-url ${shellQuote(apiUrl)}`
+  }
+
+  async login() {
+    const { apiUrl } = this.auth(false)
+    this.io.out("Open this in your browser (any device):\n")
+    this.io.out(`  ${apiUrl}/cli/auth\n`)
+    this.io.out("Generate a key, then paste it below.\n")
+    const apiKey = (await this.io.prompt("Paste your API key: ")).trim()
+    if (!apiKey) throw new CliError("No key entered. Nothing saved.")
+    const { body, ok } = await this.request(`${apiUrl}/api/me`, { apiKey })
+    if (!ok) throw new CliError(body.error || "That key was rejected. Nothing saved.")
+    saveCredentials(apiKey, this.flags["api-url"])
+    this.io.out(`\nLogged in as ${body.accountName} (key: ${body.apiKeyName}).`)
+    return 0
+  }
+
+  async set(apiKey: string) {
+    saveCredentials(apiKey, this.flags["api-url"])
+    this.io.out("miniplan credentials saved.")
+    return 0
+  }
+
+  async logout() {
+    this.io.out(removeCredentials() ? "Removed the saved key." : "No saved key.")
+    return 0
+  }
+
+  async whoami() {
+    const { apiKey, apiUrl } = this.auth()
+    const { body, ok } = await this.request(`${apiUrl}/api/me`, { apiKey })
+    if (!ok) throw new CliError(body.error || "Authentication failed.")
+    if (this.flags.json) {
+      this.json({ apiUrl, ...body })
+      return 0
+    }
+    this.io.out(`Server: ${apiUrl}`)
+    this.io.out(`Account: ${body.accountName} (${body.accountId})`)
+    this.io.out(`API key: ${body.apiKeyName} (${body.apiKeyId})`)
+    this.io.out(`Flags: ${body.flags?.length ? body.flags.join(", ") : "none"}`)
+    return 0
+  }
+
+  async check(target: string | undefined) {
+    const { apiKey, apiUrl } = this.auth(false)
+    const source = target === undefined ? null : readUploadSource(target)
+    let report: Record<string, any>
+    try {
+      const { body, ok, status } = await this.request(`${apiUrl}/api/check`, {
+        apiKey,
+        body: { ...source?.body },
+        timeoutMs: 60_000
+      })
+      report = ok ? { ...body, offline: false } : { ok: false, offline: false, status, errors: body.errors || [body.error] }
+    } catch (error) {
+      if (!(error instanceof NetworkError)) throw error
+      // No offline validator yet: the HTML Policy lives on the server.
+      report = { ok: false, offline: true, networkError: error.message }
+    }
+    report = { cliVersion: this.version, apiUrl, path: source?.resolved ?? null, ...report }
+    if (this.flags.json) this.json(report)
+    else this.printCheck(report)
+    return report.ok ? 0 : 1
+  }
+
+  private printCheck(report: Record<string, any>) {
+    this.io.out(`miniplan ${report.cliVersion} -> ${report.apiUrl}`)
+    if (report.offline) {
+      this.io.out(report.networkError)
+      this.io.out("Nothing was checked: the HTML Policy runs on the server.")
+    } else if (report.limits) {
+      this.io.out(`Account: ${report.account.name} (key: ${report.account.apiKeyName})`)
+      this.io.out(`Flags: ${report.flags?.length ? report.flags.join(", ") : "none"}`)
+      this.io.out(`Limit: ${formatBytes(report.limits.maxBytes)} per upload, ${report.limits.maxPages} page(s)`)
+    }
+    if (report.path && report.pages) {
+      const count = `${report.pages.length} page${report.pages.length === 1 ? "" : "s"}`
+      this.io.out(`\n${report.path} (${count}, ${formatBytes(report.totalBytes)})`)
+    }
+    for (const issue of (report.issues ?? []) as Array<Issue>) {
+      this.io.out(`${issue.level === "error" ? "Error" : "Warning"}: ${formatIssue(issue)}`)
+    }
+    if (!report.issues) for (const error of report.errors ?? []) this.io.out(`Error: ${error}`)
+    this.io.out(report.ok ? "\nReady." : "\nNot ready.")
+  }
+
+  async upload(target: string) {
+    if (this.flags.new && this.flags.draft) throw new CliError("--new cannot be combined with --draft.")
+    const { apiKey, apiUrl } = this.auth()
+    const source = readUploadSource(target)
+    const mappedDraftId = this.flags.new || this.flags.draft
+      ? null
+      : findDraftBinding(apiUrl, source.resolved)?.draftId ?? null
+    const draftId = this.flags.draft ?? mappedDraftId
+    const html = "html" in source.body ? source.body.html : undefined
+
+    const { body, ok, status } = await this.request(`${apiUrl}/api/uploads`, {
+      apiKey,
+      body: {
+        ...source.body,
+        filename: source.filename,
+        draftId,
+        description: this.flags.description,
+        metadata: {
+          ...collectMetadata(source.dir),
+          cliName: "miniplan",
+          cliVersion: this.version,
+          ...(html === undefined ? {} : { fileSha256: sha256(html) })
+        }
+      },
+      timeoutMs: 300_000
+    })
+
+    if (!ok) {
+      const hint = status === 404 && mappedDraftId
+        ? "\nThe saved Draft for this path belongs to another Account or was deleted. Re-run with --new to publish a new Draft."
+        : ""
+      if (this.flags.json) {
+        this.json({ ok: false, status, error: body.error ?? null, errors: body.errors ?? [], issues: body.issues ?? [] })
+        return 1
+      }
+      const details = body.errors?.length ? `\n- ${body.errors.join("\n- ")}` : ""
+      throw new CliError(`Upload refused (HTTP ${status}): ${body.error || "HTML failed validation."}${details}${hint}`)
+    }
+
+    const receipt = {
+      ok: true,
+      action: body.created ?? !draftId ? "created" : body.unchanged ? "unchanged" : "updated",
+      draftId: body.draftId,
+      versionNumber: body.versionNumber,
+      url: body.publicUrl,
+      rawUrl: body.rawUrl,
+      versionUrl: body.versionUrl,
+      contentHash: body.contentHash,
+      totalBytes: body.totalBytes,
+      account: body.account?.name ?? null,
+      pages: body.pages ?? null,
+      updateCommand: ["miniplan upload", shellQuote(source.resolved), `--draft ${body.draftId}`, this.apiUrlFlag(apiUrl)]
+        .filter(Boolean)
+        .join(" "),
+      warnings: (body.warnings ?? []) as Array<string>
+    }
+
+    // Print before touching local state: the page is already published, and
+    // a failed write must not hide where it went.
+    if (this.flags.json) this.json(receipt)
+    else {
+      const headline = {
+        created: "Uploaded draft",
+        updated: "Updated draft",
+        unchanged: `Unchanged: this content is already version ${receipt.versionNumber}`
+      }[receipt.action]
+      this.io.out(headline ?? "Uploaded draft")
+      this.io.out(`URL: ${receipt.url}`)
+      this.io.out(`Raw HTML: ${receipt.rawUrl}`)
+      if (receipt.versionUrl) this.io.out(`Version URL: ${receipt.versionUrl}`)
+      this.io.out(`Draft ID: ${receipt.draftId}`)
+      this.io.out(`Version: ${receipt.versionNumber}`)
+      if (receipt.pages) this.io.out(`Pages: ${receipt.pages.map((page: { path: string }) => page.path).join(", ")}`)
+      this.io.out(`Account: ${receipt.account}`)
+      this.io.out(`Update: ${receipt.updateCommand}`)
+      for (const warning of receipt.warnings) this.io.err(`Warning: ${warning}`)
+    }
+
+    try {
+      saveDraftBinding(apiUrl, source.resolved, {
+        draftId: receipt.draftId,
+        publicUrl: receipt.url,
+        rawUrl: receipt.rawUrl,
+        latestVersionNumber: receipt.versionNumber
+      })
+    } catch (error) {
+      this.io.err(`Warning: published, but could not save the local draft mapping: ${(error as Error).message}`)
+    }
+    return 0
+  }
+
+  async list() {
+    const { apiKey, apiUrl } = this.auth()
+    const { body, ok } = await this.request(`${apiUrl}/api/drafts`, { apiKey })
+    if (!ok) throw new CliError(body.error || "Failed to list drafts.")
+    const drafts = (body.drafts ?? []) as Array<Record<string, any>>
+    if (this.flags.json) {
+      this.json(drafts)
+      return 0
+    }
+    if (drafts.length === 0) {
+      this.io.out("No drafts yet. Publish one with: miniplan upload <file>")
+      return 0
+    }
+    this.io.out(`Drafts (${drafts.length})\n`)
+    for (const draft of drafts) {
+      const repo = draft.repoOrg && draft.repoName ? `${draft.repoOrg}/${draft.repoName}` : "no repo"
+      const version = draft.latestVersionNumber ? `v${draft.latestVersionNumber}` : "no versions"
+      const count = `${draft.versionCount} version${draft.versionCount === 1 ? "" : "s"}`
+      this.io.out(`${draft.favorite ? "★ " : ""}${draft.title || "Untitled Draft"}`)
+      this.io.out(
+        `  ${draft.draftId} · ${repo} · ${version} · ${count} · updated ${timeAgo(draft.updatedAt)}${draft.disabled ? " · disabled" : ""}`
+      )
+      this.io.out(`  ${draft.publicUrl}`)
+      if (draft.description) this.io.out(`  ${draft.description}`)
+      this.io.out("")
+    }
+    return 0
+  }
+
+  async favorite(input: string, favorite: boolean) {
+    const { apiKey, apiUrl } = this.auth()
+    const ref = parseDraftRef(input)
+    const { body, ok } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}/favorite`, {
+      apiKey,
+      body: { favorite }
+    })
+    if (!ok) throw new CliError(body.error || "Failed to update favorites.")
+    this.io.out(favorite ? `Added ${ref} to favorites.` : `Removed ${ref} from favorites.`)
+    return 0
+  }
+
+  async download(input: string) {
+    const { apiKey, apiUrl } = this.auth(false)
+    const ref = parseDraftRef(input)
+    const { body, ok, status } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}/source`, {
+      apiKey,
+      timeoutMs: 120_000
+    })
+    if (!ok) throw new CliError(`Download failed (HTTP ${status}): ${body.error || "unknown error"}`)
+
+    // Never overwrite: "<id>-v3.html", then "<id>-v3-2.html", and so on.
+    const pages = body.pages as Array<{ path: string; html: string }>
+    const multiPage = pages.length > 1
+    const target = uniquePath(path.resolve(`${body.draftId}-v${body.versionNumber}${multiPage ? "" : ".html"}`))
+    if (multiPage) {
+      fs.mkdirSync(target)
+      for (const page of pages) {
+        const file = path.resolve(target, page.path)
+        if (!file.startsWith(target + path.sep)) throw new CliError(`Refusing to write a page outside ${target}: ${page.path}`)
+        fs.mkdirSync(path.dirname(file), { recursive: true })
+        fs.writeFileSync(file, page.html)
+      }
+    } else {
+      fs.writeFileSync(target, pages[0]!.html, { flag: "wx" })
+    }
+
+    // Only the owner can update the Draft; anyone else's upload of this copy
+    // makes a new Draft, so their command uses --new.
+    const receipt = {
+      ok: true,
+      draftId: body.draftId,
+      title: body.title,
+      versionNumber: body.versionNumber,
+      owned: body.owned,
+      path: target,
+      pages: pages.map((page) => page.path),
+      uploadCommand: [
+        "miniplan upload",
+        shellQuote(path.relative(process.cwd(), target)),
+        body.owned ? `--draft ${body.draftId}` : "--new",
+        this.apiUrlFlag(apiUrl)
+      ].filter(Boolean).join(" ")
+    }
+    if (this.flags.json) this.json(receipt)
+    else {
+      this.io.out(`Downloaded "${receipt.title}" v${receipt.versionNumber} to ${receipt.path}`)
+      if (!receipt.owned) this.io.out("This Draft is not on your Account, so uploading it publishes a new Draft.")
+      this.io.out(`Upload edits: ${receipt.uploadCommand}`)
+    }
+
+    // Lets a plain `miniplan upload <path>` update the Draft too.
+    if (body.owned) {
+      try {
+        saveDraftBinding(apiUrl, target, { draftId: body.draftId, latestVersionNumber: body.versionNumber })
+      } catch (error) {
+        this.io.err(`Warning: could not save the local draft mapping: ${(error as Error).message}`)
+      }
+    }
+    return 0
+  }
+
+  async remove(input: string) {
+    const { apiKey, apiUrl } = this.auth()
+    const ref = parseDraftRef(input)
+    const { body, ok, status } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}`, {
+      apiKey,
+      method: "DELETE"
+    })
+    if (!ok) throw new CliError(`Delete failed (HTTP ${status}): ${body.error || "unknown error"}`)
+    if (this.flags.json) this.json({ ok: true, draftId: ref, deleted: true })
+    else this.io.out(`Deleted ${ref}. Its URL no longer serves.`)
+    return 0
+  }
+
+  async disable(input: string) {
+    const { apiKey, apiUrl } = this.auth()
+    const ref = parseDraftRef(input)
+    const { body, ok, status } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}/disable`, {
+      apiKey,
+      body: this.flags.reason === undefined ? {} : { reason: this.flags.reason }
+    })
+    if (!ok) throw new CliError(`Disable failed (HTTP ${status}): ${body.error || "unknown error"}`)
+    if (this.flags.json) this.json({ ok: true, draftId: ref, disabled: true })
+    else this.io.out(`Disabled ${ref}. It stays in your list but no longer serves.`)
+    return 0
+  }
+}
