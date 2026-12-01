@@ -306,6 +306,26 @@ A catalog row in the `platform` repo and a port row in the template. Both are pu
 
 ---
 
+## Waves
+
+Waves are computed, not assigned. The status page reads each story's blockers from GitHub and puts it in a wave:
+
+- Wave 1 is every unbuilt story whose blockers are all built: it can start now.
+- A story's wave is one more than the latest wave among its unbuilt blockers.
+- Stories in one wave can run side by side, each on its own branch and worktree. A story needs only its own blockers, not the whole wave before it.
+- The story to start first is the next one on the longest chain, the chain that sets the finish date.
+
+Waves therefore shift as stories merge. The page is at https://61xmf7ey4te0.postplan.dev and is rebuilt by `.github/workflows/status-page.yml` from `scripts/status-page/`.
+
+Two limits apply inside a wave:
+
+- The machine holds one miniplan cluster on one set of ports. Cluster and end-to-end checks run one story at a time.
+- W-000006 (#7) and W-000007 (#8) both change `apps/server/src/http/serve.ts` and `e2e/run.mjs`. Merge one, then rebase the other.
+
+For the page to see a story, the story must be a sub-issue of the PRD (#1), its blockers must be recorded as GitHub "blocked by" links, and it needs a `size:` label.
+
+---
+
 ## Acceptance criteria mapping
 
 | PRD user story | Phase | How verified |

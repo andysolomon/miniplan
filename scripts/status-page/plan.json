@@ -1,0 +1,22 @@
+{
+  "repo": { "owner": "andysolomon", "name": "miniplan" },
+  "spec": 1,
+  "draft": "61xmf7ey4te0",
+  "phases": {
+    "0": "Foundation",
+    "1": "Access and validation",
+    "2": "Publishing",
+    "3": "Exit gate"
+  },
+  "stories": [
+    { "issue": 2, "phase": 0, "short": "Walking skeleton" },
+    { "issue": 3, "phase": 0, "short": "Postgres and Garage" },
+    { "issue": 10, "phase": 0, "short": "Register the ports" },
+    { "issue": 4, "phase": 1, "short": "API Key auth" },
+    { "issue": 5, "phase": 1, "short": "Check" },
+    { "issue": 6, "phase": 2, "short": "Upload and serve" },
+    { "issue": 7, "phase": 2, "short": "Multi-page Drafts" },
+    { "issue": 8, "phase": 2, "short": "Manage Drafts" },
+    { "issue": 9, "phase": 3, "short": "Exit gate" }
+  ]
+}
