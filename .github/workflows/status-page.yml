@@ -1,7 +1,5 @@
 name: Status Page
 
-# Rebuilds the miniplan status page from the sub-issues of the PRD (#1) and
-# uploads it to its Postplan draft, so the link in every story stays current.
 on:
   pull_request:
     branches: [main]
@@ -15,7 +13,6 @@ permissions:
   issues: read
   pull-requests: read
 
-# A merge closes its issues a moment later; the newer run replaces the older.
 concurrency:
   group: status-page
   cancel-in-progress: true

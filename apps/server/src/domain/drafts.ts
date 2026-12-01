@@ -3,12 +3,6 @@ import * as Option from "effect/Option"
 import { SqlClient } from "effect/sql"
 import { DraftStorage } from "../storage/DraftStorage.ts"
 
-/**
- * Draft management, ported from upstream's `src/drafts.js` and the
- * `/api/drafts` routes in `src/api.js`. Every write is scoped to the caller's
- * Account, so another Account's Draft looks the same as a missing one.
- */
-
 export interface DraftRow {
   readonly id: string
   readonly account_id: string
@@ -17,7 +11,6 @@ export interface DraftRow {
   readonly current_version_id: string | null
 }
 
-/** The fields a Page is served from, on a Version row (its index.html) or a `draft_pages` row. */
 export interface PageRow {
   readonly object_key: string
   readonly has_inline_script: boolean | null
@@ -29,11 +22,6 @@ export interface VersionRow extends PageRow {
   readonly page_count: number | null
 }
 
-/**
- * Upstream's `findPublicDraftVersion`. `ref` is a Draft id or a Slug; the
- * formats never overlap. Deleted and Disabled Drafts are not found. Without
- * `versionNumber`, the Current Version.
- */
 export const findPublicDraftVersion = Effect.fn("findPublicDraftVersion")(
   function*(ref: string, versionNumber?: number) {
     const sql = yield* SqlClient.SqlClient
@@ -52,7 +40,6 @@ export const findPublicDraftVersion = Effect.fn("findPublicDraftVersion")(
   }
 )
 
-/** One row of upstream's `listAccountDrafts` query, before its URLs are added. */
 export interface ListedDraft {
   readonly draftId: string
   readonly slug: string | null
@@ -70,11 +57,6 @@ export interface ListedDraft {
   readonly favorite: boolean
 }
 
-/**
- * Upstream's `listAccountDrafts`: every Draft of the Account that is not
- * deleted, Favorites first, then the most recently updated. Disabled Drafts
- * stay in the list, marked.
- */
 export const listAccountDrafts = Effect.fn("listAccountDrafts")(function*(accountId: string) {
   const sql = yield* SqlClient.SqlClient
   const rows = yield* sql<{
@@ -137,11 +119,6 @@ export const listAccountDrafts = Effect.fn("listAccountDrafts")(function*(accoun
   }))
 })
 
-/**
- * Upstream's `setDraftFavorite`. `ref` is a Draft id or a Slug. Returns the
- * Draft id, or `undefined` when the Account has no such Draft. It leaves
- * `updated_at` alone: a Favorite is not an edit.
- */
 export const setDraftFavorite = Effect.fn("setDraftFavorite")(
   function*(accountId: string, ref: string, favorite: boolean) {
     const sql = yield* SqlClient.SqlClient
@@ -157,10 +134,6 @@ export const setDraftFavorite = Effect.fn("setDraftFavorite")(
   }
 )
 
-/**
- * Upstream's delete: a soft delete that also frees the Slug. False when the
- * Account has no such Draft, or it is already deleted.
- */
 export const deleteDraft = Effect.fn("deleteDraft")(function*(accountId: string, draftId: string) {
   const sql = yield* SqlClient.SqlClient
   const rows = yield* sql<{ readonly id: string }>`
@@ -174,14 +147,8 @@ export const deleteDraft = Effect.fn("deleteDraft")(function*(accountId: string,
   return rows.length > 0
 })
 
-/** Upstream's default when a disable request gives no reason. */
 export const defaultDisabledReason = "Disabled by owner."
 
-/**
- * Upstream's disable: the Draft stops serving and keeps its row and
- * Versions. Disabling again replaces the reason. False when the Account has
- * no such Draft, or it is deleted.
- */
 export const disableDraft = Effect.fn("disableDraft")(function*(accountId: string, draftId: string, reason: string) {
   const sql = yield* SqlClient.SqlClient
   const rows = yield* sql<{ readonly id: string }>`
@@ -195,11 +162,6 @@ export const disableDraft = Effect.fn("disableDraft")(function*(accountId: strin
   return rows.length > 0
 })
 
-/**
- * Every Page of a public Draft's Current Version, index.html first and the
- * rest by path, for `postplan download`. `undefined` when the Draft is not
- * served. `owned` says whether `accountId` may upload edits back to it.
- */
 export const draftSource = Effect.fn("draftSource")(function*(ref: string, accountId: string | undefined) {
   const sql = yield* SqlClient.SqlClient
   const storage = yield* DraftStorage

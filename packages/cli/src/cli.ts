@@ -15,16 +15,9 @@ import {
   sha256
 } from "./state.ts"
 
-/**
- * The `miniplan` CLI, ported from upstream's `bin/postplan.js` (MIT, see
- * NOTICE.md). It speaks the same API, keeps its state in `~/.miniplan`, reads
- * `MINIPLAN_API_URL` and `MINIPLAN_API_KEY`, and adds `delete` and `disable`.
- */
-
 export interface Io {
   readonly out: (line: string) => void
   readonly err: (line: string) => void
-  /** Reads one line typed at a prompt, or "" when input closes first. */
   readonly prompt: (question: string) => Promise<string>
 }
 
@@ -60,7 +53,6 @@ Options:
 
 Keys come from MINIPLAN_API_KEY or ~/.miniplan/credentials.json.`
 
-/** Draft ids are 12 characters of [0-9a-z]; this also admits a Slug's shape. */
 const draftIdPattern = /^[0-9a-z][0-9a-z-]*$/
 
 const options = {
@@ -83,7 +75,6 @@ type Flags = {
   readonly reason?: string | undefined
 }
 
-/** Which options each command takes; anything else is refused. */
 const accepts: Record<string, ReadonlyArray<keyof Flags>> = {
   "auth login": ["api-url"],
   "auth set": ["api-url"],
@@ -99,7 +90,6 @@ const accepts: Record<string, ReadonlyArray<keyof Flags>> = {
   disable: ["api-url", "json", "reason"]
 }
 
-/** Runs one command. Resolves with the exit code; throws only on a bug. */
 export const run = async (argv: ReadonlyArray<string>, io: Io, version: string): Promise<number> => {
   try {
     return await dispatch(argv, io, version)
@@ -207,7 +197,6 @@ class Context {
     this.io.out(JSON.stringify(value, null, 2))
   }
 
-  /** The flag that names a non-default server in a command we print. */
   private apiUrlFlag(apiUrl: string) {
     return apiUrl === defaultApiUrl ? null : `--api-url ${shellQuote(apiUrl)}`
   }
@@ -265,7 +254,6 @@ class Context {
       report = ok ? { ...body, offline: false } : { ok: false, offline: false, status, errors: body.errors || [body.error] }
     } catch (error) {
       if (!(error instanceof NetworkError)) throw error
-      // No offline validator yet: the HTML Policy lives on the server.
       report = { ok: false, offline: true, networkError: error.message }
     }
     report = { cliVersion: this.version, apiUrl, path: source?.resolved ?? null, ...report }
@@ -352,8 +340,6 @@ class Context {
       warnings: (body.warnings ?? []) as Array<string>
     }
 
-    // Print before touching local state: the page is already published, and
-    // a failed write must not hide where it went.
     if (this.flags.json) this.json(receipt)
     else {
       const headline = {
@@ -437,15 +423,12 @@ class Context {
     })
     if (!ok) throw new CliError(`Download failed (HTTP ${status}): ${body.error || "unknown error"}`)
 
-    // The server names the file, so check what it sent before writing: the
-    // name must be a plain Draft id and Version, landing in this folder.
     const pages = body.pages as Array<{ path: string; html: string }> | undefined
     if (!Array.isArray(pages) || pages.length === 0) throw new CliError("Download failed: the server sent no pages.")
     if (typeof body.draftId !== "string" || !draftIdPattern.test(body.draftId) || !Number.isInteger(body.versionNumber)) {
       throw new CliError("Download failed: the server sent an invalid Draft id or Version.")
     }
     const multiPage = pages.length > 1
-    // Never overwrite: "<id>-v3.html", then "<id>-v3-2.html", and so on.
     const target = uniquePath(path.resolve(`${body.draftId}-v${body.versionNumber}${multiPage ? "" : ".html"}`))
     if (path.dirname(target) !== path.resolve(".")) throw new CliError(`Refusing to write outside ${path.resolve(".")}`)
     if (multiPage) {
@@ -460,8 +443,6 @@ class Context {
       fs.writeFileSync(target, pages[0]!.html, { flag: "wx" })
     }
 
-    // Only the owner can update the Draft; anyone else's upload of this copy
-    // makes a new Draft, so their command uses --new.
     const receipt = {
       ok: true,
       draftId: body.draftId,
@@ -484,7 +465,6 @@ class Context {
       this.io.out(`Upload edits: ${receipt.uploadCommand}`)
     }
 
-    // Lets a plain `miniplan upload <path>` update the Draft too.
     if (body.owned) {
       try {
         saveDraftBinding(apiUrl, target, { draftId: body.draftId, latestVersionNumber: body.versionNumber })
@@ -495,10 +475,6 @@ class Context {
     return 0
   }
 
-  /**
-   * The Draft id for `ref`. Delete and disable take an id only; a Slug is
-   * looked up in the Account's Drafts.
-   */
   private async draftIdOf(ref: string, apiUrl: string, apiKey: string | undefined): Promise<string> {
     if (draftIdPattern.test(ref) && ref.length === 12) return ref
     const { body, ok } = await this.request(`${apiUrl}/api/drafts`, { apiKey })

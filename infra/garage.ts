@@ -6,30 +6,16 @@ import { createHash } from 'node:crypto'
 import type { AppConfig } from './app.config.ts'
 import type { Namespace } from './namespace.ts'
 
-/** The image has no user of its own; run as the same id as the server. */
 const GARAGE_UID = 1000
 const S3_PORT = 3900
 const RPC_PORT = 3901
 
 export interface Garage {
-  /** S3 endpoint inside the cluster. */
   readonly endpoint: string
   readonly bucket: string
   readonly region: string
 }
 
-/**
- * One Garage node on a persistent volume, with replication factor 1.
- *
- * `garage server --single-node --default-bucket` lays out the single-node
- * cluster, creates the access key from `GARAGE_DEFAULT_ACCESS_KEY` and
- * `GARAGE_DEFAULT_SECRET_KEY`, and the bucket from `GARAGE_DEFAULT_BUCKET`, on
- * every start. When they already exist it leaves them alone, so there is no
- * init Job and a restart changes nothing.
- *
- * The pod template carries a hash of `garage.toml`, so changing the file
- * rolls the pod and leaving it alone does not.
- */
 export const provideGarage = (
   cluster: LocalCluster,
   namespace: Namespace,
@@ -104,7 +90,6 @@ export const provideGarage = (
                     { name: 'rpc', containerPort: RPC_PORT },
                   ],
                   env: [{ name: 'GARAGE_DEFAULT_BUCKET', value: garage.bucket }],
-                  // GARAGE_RPC_SECRET, GARAGE_DEFAULT_ACCESS_KEY, GARAGE_DEFAULT_SECRET_KEY
                   envFrom: [{ secretRef: { name: secretName } }],
                   volumeMounts: [
                     { name: 'config', mountPath: '/etc/garage.toml', subPath: 'garage.toml', readOnly: true },
@@ -148,11 +133,6 @@ export const provideGarage = (
     } satisfies Garage
   })
 
-/**
- * Metadata and data share the one volume. SQLite keeps the metadata, which
- * suits one node. The RPC secret comes from `GARAGE_RPC_SECRET` in the
- * environment, so it is not in this file.
- */
 function garageToml(region: string): string {
   return [
     'metadata_dir = "/var/lib/garage/meta"',

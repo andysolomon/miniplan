@@ -9,7 +9,6 @@ const storage = memoryStorage()
 const { bootstrapKey, layer: TestServer } = testServer(storage.layer)
 const upload = (body: unknown) => postUpload(body, bootstrapKey)
 
-/** The report fixture's three Pages, with `details.html` replaceable. */
 const report = (details = page("Details")) => [
   { path: "details.html", html: details },
   { path: "docs/index.html", html: page("Docs") },
@@ -155,7 +154,6 @@ describe.skipIf(!hasTestDatabase)("multi-page Drafts", () => {
 
     it.effect("Pages over the combined HTML limit are refused with 422, though each is under it", () =>
       Effect.gen(function*() {
-        // Each Page is 2.5 MiB; together they pass the 4 MiB default.
         const filler = "x".repeat(2.5 * 1024 * 1024)
         const files = [
           { path: "index.html", html: page("Big", `<p>${filler}</p>`) },

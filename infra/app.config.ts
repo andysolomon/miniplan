@@ -1,26 +1,3 @@
-/**
- * The knobs of the miniplan stack. The modules next to this file read them.
- *
- * Ports follow the kind-app-template series: `nodePort = hostPort + 26000`
- * and `registryPort = hostPort + 820`. They are recorded in that repo's
- * PORTS.md so no other kind app takes them.
- *
- * `replicas: 1` and `strategy: "Recreate"` keep one server pod at a time.
- * The server holds no state of its own, so this can become a rolling update
- * later; it stays simple while the machine is short on memory.
- *
- * `postgres` and `garage` size the two stores. Memory requests stay small
- * because the machine is short on memory; limits leave headroom for bursts.
- *
- * `keyPage` switches on the "Connect your CLI" page (MINIPLAN_KEY_PAGE=open),
- * only while `publish` is "none", so the page is never behind a tunnel.
- *
- * `publish`:
- *   "none"  — loopback only, http://127.0.0.1:<hostPort>
- *   "quick" — Cloudflare quick tunnel (new hostname whenever the tunnel pod starts)
- *   "named" — `cloudflared tunnel run` with CLOUDFLARE_TUNNEL_TOKEN from .env
- */
-
 export type PublishMode = 'none' | 'quick' | 'named'
 export type RolloutStrategy = 'Recreate' | 'RollingUpdate'
 
@@ -35,12 +12,7 @@ export interface AppConfig {
   readonly strategy: RolloutStrategy
   readonly publish: PublishMode
   readonly env: Readonly<Record<string, string>>
-  /**
-   * The "Connect your CLI" page, which mints keys with no sign-in. Honoured
-   * only while `publish` is `"none"`: a tunnel would put it on the internet.
-   */
   readonly keyPage: boolean
-  /** Extra `.env` keys copied into the server's Secret. Credentials are added by secrets.ts. */
   readonly secretKeys: readonly string[]
   readonly resources: Resources
   readonly postgres: {
@@ -53,7 +25,6 @@ export interface AppConfig {
   readonly garage: {
     readonly image: string
     readonly bucket: string
-    /** Garage's `s3_region`. Signatures must use the same region. */
     readonly region: string
     readonly storage: string
     readonly resources: Resources

@@ -5,7 +5,6 @@ import * as Option from "effect/Option"
 import { describe } from "vitest"
 import { DraftStorage } from "../src/storage/DraftStorage.ts"
 
-/** The same behaviour from every layer behind DraftStorage. */
 const contract = (name: string, storage: Layer.Layer<DraftStorage, unknown>) =>
   layer(storage)(name, (it) => {
     const key = `test/${Date.now()}-${Math.random().toString(36).slice(2)}/index.html`
@@ -38,8 +37,6 @@ const contract = (name: string, storage: Layer.Layer<DraftStorage, unknown>) =>
 
 contract("DraftStorage in memory", DraftStorage.layerMemory)
 
-// The S3 layer runs when a bucket is configured, for example the Garage
-// container from the cluster smoke check. The pod-restart check covers it too.
 describe.skipIf(process.env.AWS_ENDPOINT_URL === undefined)("S3", () => {
   contract("DraftStorage on S3", DraftStorage.layerS3)
 })

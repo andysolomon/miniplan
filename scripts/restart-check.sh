@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Proves state lives on the volumes, not in the pods, and that a database
-# outage makes the server not ready without restarting it.
-#
-#   1. Writes a marker row to Postgres and a marker object to the bucket.
-#   2. Scales Postgres to zero for longer than the liveness probe's budget
-#      (3 x 10s). The server must go not ready and must not restart.
-#   3. Scales Postgres back, then deletes postgres-0 and garage-0.
-#   4. Waits for everything to be ready, checks the server's restart count is
-#      unchanged, reads both markers back and removes them.
-#
-# A plain pod delete is too short to show step 2: with a fast shutdown and its
-# data on the volume, Postgres is back in about a second, inside one readiness
-# period.
-#
-# Run it against the local cluster after `pnpm infra:up`.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,8 +10,6 @@ psql_c() { k exec postgres-0 -- psql --username miniplan --dbname miniplan --tup
 step() { echo "restart-check: $*"; }
 fail() { echo "restart-check: $*" >&2; exit 1; }
 
-# The server pod has Node and the S3 SDK, and its env already points at the
-# bucket, so objects are written and read from there.
 s3() {
   k exec deploy/"$APP_NAME" -- node --input-type=module --eval "
     import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
@@ -64,7 +47,6 @@ s3 put "$key" "$marker"
 
 step "scaling Postgres to zero"
 k scale statefulset/postgres --replicas=0 >/dev/null
-# Always bring Postgres back, even when a check below fails.
 trap 'k scale statefulset/postgres --replicas=1 >/dev/null' EXIT
 k wait --for=delete pod/postgres-0 --timeout=60s >/dev/null 2>&1 || true
 
@@ -76,7 +58,6 @@ done
 [ "$not_ready" -eq 1 ] || fail "the server stayed ready with Postgres down"
 step "server is not ready with Postgres down"
 
-# Liveness fails a pod after 3 x 10s; stay down past that.
 sleep 40
 [ "$(server_restarts)" = "$restarts_before" ] || fail "the server restarted while Postgres was down"
 step "server did not restart after 40s without Postgres"

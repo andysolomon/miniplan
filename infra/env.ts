@@ -1,17 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-/**
- * Load dotenv files into `process.env` without printing values.
- *
- * Commands run with cwd `infra/`. The repo-root `.env` wins over `infra/.env`,
- * and anything already exported in the shell wins over both. The `prod` stage
- * does not call this: hosted secrets belong in External Secrets, not a laptop file.
- */
 export function loadLocalEnv(cwd = process.cwd()): void {
   const shellKeys = new Set(Object.keys(process.env))
-  // infra/.env first, then the repo root, which overrides it. Keys already
-  // exported in the shell are left alone.
   applyFile(resolve(cwd, '.env'), shellKeys)
   applyFile(resolve(cwd, '../.env'), shellKeys)
 }

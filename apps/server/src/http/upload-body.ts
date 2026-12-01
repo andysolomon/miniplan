@@ -8,16 +8,9 @@ import { BadRequest, PayloadTooLarge } from "./errors.ts"
 const invalidJson = (error: unknown) =>
   new BadRequest({ error: error instanceof Error ? error.message : "Request body is not valid JSON." })
 
-/**
- * Parses as Express's strict JSON parser does, with its error messages: the
- * body must start with `{` or `[`. For any other first character the message
- * is the one `JSON.parse` gives for that character, as body-parser builds it.
- */
 const parseStrict = (text: string): unknown => {
   const first = /^[\x20\x09\x0a\x0d]*([^\x20\x09\x0a\x0d])/.exec(text)?.[1]
   if (first !== undefined && first !== "{" && first !== "[") {
-    // Everything from the first character on becomes "#", and each run of
-    // "#" in the message is put back from the body.
     const index = text.indexOf(first)
     const partial = text.slice(0, index) + "#".repeat(text.length - index)
     try {
@@ -31,16 +24,6 @@ const parseStrict = (text: string): unknown => {
   return JSON.parse(text)
 }
 
-/**
- * Reads a Check or Upload body as upstream's `uploadJson` does: only after
- * auth, and only up to `uploadBodyLimit(maxBytes)`. A body over the limit is
- * refused with 413 before it is parsed, from its `Content-Length` when it has
- * one, so it is not read at all.
- *
- * As Express's JSON parser does, a body that is not `application/json`, or is
- * empty, reads as `{}`, and anything but a JSON object or array is a 400 with
- * the parser's message.
- */
 export const readUploadJson = Effect.fn("readUploadJson")(
   function*(request: HttpServerRequest.HttpServerRequest, maxBytes: number) {
     const limit = uploadBodyLimit(maxBytes)

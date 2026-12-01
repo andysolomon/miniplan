@@ -20,7 +20,6 @@ const me = (token: string) =>
     return { status: response.status, body: (yield* response.json) as Record<string, any> }
   })
 
-/** The key and its id, read back from the new-key page and the list. */
 const tokenOf = (html: string) => html.match(/<code id="key">([^<]+)<\/code>/)?.[1]
 
 describe.skipIf(!hasTestDatabase)("the key page, switched on", () => {

@@ -9,28 +9,11 @@ import type { ResolvedSecrets } from './secrets.ts'
 const APP_UID = 1000
 
 export interface Workload {
-  /** Content-addressed image reference. An Alchemy `Output` until deploy. */
   readonly imageUri: unknown
   readonly serviceName: string
   readonly deploymentName: string
 }
 
-/**
- * Two objects, on purpose.
- *
- * `Kubernetes.Deployment` builds the Dockerfile and pushes it to the kind
- * registry, tagged by a hash of the build context. Its pod template cannot
- * express probes, a container securityContext, or a rollout strategy: arrays
- * in `podTemplate` replace the generated container, and `strategy` is not a
- * prop. That Deployment is scaled to zero. It publishes the image and does
- * not serve traffic.
- *
- * The serving Deployment is a manifest, so those fields stay explicit.
- *
- * Startup and liveness probe `/livez`, which has no dependencies: a Postgres
- * or Garage outage must make the pod not ready, never restart it. Readiness
- * probes `/readyz`.
- */
 export const provideWorkload = (
   cluster: LocalCluster,
   namespace: Namespace,
@@ -81,7 +64,6 @@ export const provideWorkload = (
                   image: image.imageUri,
                   imagePullPolicy: 'IfNotPresent',
                   ports: [{ name: 'http', containerPort: config.appPort }],
-                  // Plain settings only. Credentials come from the Secret.
                   env: containerEnv(config, garage),
                   envFrom: [{ secretRef: { name: secrets.appSecretName } }],
                   resources: config.resources,
@@ -145,14 +127,9 @@ function containerEnv(config: AppConfig, garage: Garage): Array<{ name: string; 
     ['AWS_ENDPOINT_URL', garage.endpoint],
     ['AWS_S3_BUCKET_NAME', garage.bucket],
     ['AWS_DEFAULT_REGION', garage.region],
-    // Receipts name the address Drafts are opened at. POSTPLAN_PUBLIC_BASE_URL
-    // in .env wins, for a cluster reached through `tailscale serve` or another
-    // proxy. Otherwise the loopback address the cluster is published on.
-    // Behind a tunnel the server falls back to the request's Host, as upstream does.
     ...(publicBaseUrl(config) === undefined
       ? []
       : [['POSTPLAN_PUBLIC_BASE_URL', publicBaseUrl(config)!] as const]),
-    // The key page has no sign-in, so it never goes behind a public tunnel.
     ...(config.keyPage && config.publish === 'none' ? [['MINIPLAN_KEY_PAGE', 'open'] as const] : []),
     ...Object.entries(config.env),
   ])

@@ -3,15 +3,9 @@ import { NetworkError } from "./errors.ts"
 export interface JsonResponse {
   readonly ok: boolean
   readonly status: number
-  // The server's JSON, as sent. Each command reads the fields it needs.
   readonly body: Record<string, any>
 }
 
-/**
- * Sends `body` as JSON (GET when absent, unless `method` says otherwise) and
- * returns the status and parsed body. An unreachable server throws
- * `NetworkError`, so callers can tell "could not reach" from "refused".
- */
 export const requestJson = async (
   url: string,
   { apiKey, body, method, timeoutMs = 30_000, userAgent }: {
@@ -39,7 +33,6 @@ export const requestJson = async (
     throw new NetworkError(`Could not reach ${origin}: ${reason(error, timeoutMs)}`)
   }
 
-  // The connection can also drop or time out while the body streams in.
   let text: string
   try {
     text = await response.text()

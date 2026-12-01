@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Checks /livez, /healthz and /readyz against the loopback port, or against a
-# URL passed as the first argument.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

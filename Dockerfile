@@ -1,9 +1,5 @@
 # syntax=docker/dockerfile:1
 
-# Build the server with pnpm, then run the emitted JavaScript as PID 1.
-# `node` is exec'd directly so SIGTERM reaches the process and the HTTP
-# server can drain. The runtime image has no package manager and no root user.
-
 FROM node:24-alpine AS build
 WORKDIR /repo
 RUN npm install --global pnpm@12.9.1
@@ -16,8 +12,6 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 COPY apps/server apps/server
 RUN pnpm --filter @miniplan/server build
 
-# Production dependencies only, as real files instead of workspace symlinks.
-# `deploy` leaves out gitignored files, so `dist` is copied separately below.
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm --filter @miniplan/server deploy --prod --legacy /out
 

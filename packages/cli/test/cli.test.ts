@@ -9,14 +9,10 @@ import { formatBytes, formatIssue, parseDraftRef, shellQuote, timeAgo } from "..
 import { parseRemote, readUploadSource } from "../src/source.ts"
 import { defaultApiUrl, findDraftBinding, readAuth, saveCredentials, saveDraftBinding } from "../src/state.ts"
 
-// Every test runs in a fresh HOME and folder, with no MINIPLAN_* or POSTPLAN_*
-// variables, so nothing reads or writes the real ~/.miniplan or ~/.postplan.
 let home: string
 let work: string
 const savedEnv = { ...process.env }
-// The real state folders, read before any test changes HOME.
 const realState = [".miniplan", ".postplan"].map((name) => path.join(os.homedir(), name))
-/** Every file under `dir` with its size and modification time, or "absent". */
 const stamp = (dir: string): string => {
   if (!fs.existsSync(dir)) return "absent"
   return fs.readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -43,15 +39,12 @@ beforeEach(() => {
 
 afterEach(() => {
   process.chdir(savedCwd)
-  // Mutate, never replace, process.env: a plain object would cut it off from
-  // the real environment that child processes and os.homedir() read.
   for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key]
   Object.assign(process.env, savedEnv)
   fs.rmSync(home, { recursive: true, force: true })
   fs.rmSync(work, { recursive: true, force: true })
 })
 
-/** Collects what a command prints, and answers its prompt with `typed`. */
 const capture = (typed = "") => {
   const out: Array<string> = []
   const err: Array<string> = []
@@ -62,8 +55,6 @@ const capture = (typed = "") => {
   }
   return { io, out, err, text: () => out.join("\n"), errors: () => err.join("\n") }
 }
-
-// --- a fake server -----------------------------------------------------------
 
 interface Seen {
   readonly method: string
@@ -147,8 +138,6 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())))
 beforeEach(() => {
   seen = []
 })
-
-// --- commands -----------------------------------------------------------------
 
 describe("run", () => {
   it("prints the version and the help", async () => {
@@ -342,8 +331,6 @@ describe("run", () => {
     expect(JSON.parse(result.text())).toMatchObject({ ok: false, offline: true, apiUrl: "http://127.0.0.1:9" })
   })
 })
-
-// --- helpers --------------------------------------------------------------------
 
 describe("readAuth", () => {
   it("takes the URL from the flag, then MINIPLAN_API_URL, then the saved config, then the local cluster", () => {

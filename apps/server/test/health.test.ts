@@ -9,8 +9,6 @@ import { AppRoutes } from "../src/http/app.ts"
 import { DraftStorage } from "../src/storage/DraftStorage.ts"
 import { hasTestDatabase, TestDatabase, TestDatabaseLive } from "./helpers/database.ts"
 
-// A real server on an ephemeral port, with a client already pointed at it,
-// backed by this file's own database and an in-memory bucket.
 const TestServer = HttpRouter.serve(AppRoutes, { disableLogger: true, disableListenLog: true }).pipe(
   Layer.provideMerge(NodeHttpServer.layerTest),
   Layer.provide(DraftStorage.layerMemory),
@@ -24,7 +22,6 @@ const getJson = (path: string) =>
   })
 
 describe.skipIf(!hasTestDatabase)("health routes", () => {
-  // Tests run in order; the last ones stop the database.
   layer(TestServer)((it) => {
     it.effect("GET /livez returns {\"ok\":true}", () =>
       Effect.gen(function*() {

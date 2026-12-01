@@ -24,23 +24,11 @@ export class StorageError extends Schema.TaggedError<StorageError>()("StorageErr
   }
 }
 
-/**
- * Where Draft HTML lives. Callers see keys and strings; the layer decides
- * whether that is an S3 bucket or a map in memory. bigplan swaps the layer,
- * not the callers (ADR 0002).
- */
 export class DraftStorage extends Context.Service<DraftStorage, {
-  /** Stores one page of HTML under `key`, replacing any object there. */
   readonly put: (key: string, html: string) => Effect.Effect<void, StorageError>
-  /** Reads the page under `key`, or `None` when there is no such object. */
   readonly get: (key: string) => Effect.Effect<Option.Option<string>, StorageError>
-  /** Succeeds when the bucket is reachable. `/readyz` runs it. */
   readonly check: Effect.Effect<void, StorageError>
 }>()("miniplan/storage/DraftStorage") {
-  /**
-   * An S3 bucket, configured from upstream's environment variables. Objects
-   * carry upstream's content type and `Cache-Control: no-store`.
-   */
   static readonly layerS3 = Layer.effect(
     DraftStorage,
     Effect.gen(function*() {
@@ -100,7 +88,6 @@ export class DraftStorage extends Context.Service<DraftStorage, {
     })
   )
 
-  /** A map in memory, for tests. Each build of the layer starts empty. */
   static readonly layerMemory = Layer.sync(DraftStorage, () => {
     const objects = new Map<string, string>()
     return DraftStorage.of({

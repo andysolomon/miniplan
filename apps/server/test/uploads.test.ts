@@ -43,7 +43,6 @@ describe.skipIf(!hasTestDatabase)("POST /api/uploads", () => {
         const html = page("First plan")
         const { body, status } = yield* upload({ html, filename: "plan.html" })
         assert.strictEqual(status, 201)
-        // Upstream's key order; `pages` is left out for a single page.
         assert.deepStrictEqual(Object.keys(body), [
           "ok",
           "created",
@@ -81,7 +80,6 @@ describe.skipIf(!hasTestDatabase)("POST /api/uploads", () => {
           versionUrl: `${base}/d/${body.draftId}/v/1`,
           warnings: []
         })
-        // No POSTPLAN_PUBLIC_BASE_URL in tests: the request's own address.
         assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/)
 
         const sql = yield* SqlClient.SqlClient
@@ -137,8 +135,6 @@ describe.skipIf(!hasTestDatabase)("POST /api/uploads", () => {
     it.effect("two changed uploads to one Draft at the same time become Versions 2 and 3", () =>
       Effect.gen(function*() {
         const sql = yield* SqlClient.SqlClient
-        // One pair can miss the race by luck. Ten pairs on ten Drafts fail
-        // reliably when the Draft row is not locked.
         for (let round = 1; round <= 10; round++) {
           const first = yield* upload({ html: page(`Race ${round} v1`) })
           const draftId = first.body.draftId

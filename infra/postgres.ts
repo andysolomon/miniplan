@@ -5,32 +5,17 @@ import * as Effect from 'effect/Effect'
 import type { AppConfig } from './app.config.ts'
 import type { Namespace } from './namespace.ts'
 
-/** The image's `postgres` user. Its data directory is owned by this id. */
 const POSTGRES_UID = 999
 
 const NAME = 'postgres'
 
-/** The Service's DNS name inside the cluster. */
 export const postgresHost = (namespace: string) => `${NAME}.${namespace}.svc.cluster.local`
 
 export interface Postgres {
-  /** In-cluster host name of the Service. */
   readonly host: string
   readonly port: number
 }
 
-/**
- * One Postgres pod on a persistent volume.
- *
- * The 18 image keeps its data in `/var/lib/postgresql/18/docker` (its
- * `PGDATA`) and declares `/var/lib/postgresql` as the volume, so the claim
- * mounts there. kind's storage class keeps the volume across pod restarts,
- * not across `infra:down`.
- *
- * The headless Service gives the pod a stable DNS name. While the pod is not
- * ready the name does not resolve, so the server fails fast and reports
- * itself not ready instead of hanging.
- */
 export const providePostgres = (
   cluster: LocalCluster,
   namespace: Namespace,
@@ -90,14 +75,8 @@ export const providePostgres = (
                     { name: 'POSTGRES_USER', value: postgres.user },
                     { name: 'POSTGRES_DB', value: postgres.database },
                   ],
-                  // POSTGRES_PASSWORD
                   envFrom: [{ secretRef: { name: secretName } }],
                   volumeMounts: [{ name: 'data', mountPath: '/var/lib/postgresql' }],
-                  // Kubernetes stops containers with SIGTERM, which Postgres
-                  // treats as a smart shutdown: open sessions carry on until
-                  // the grace period ends. The image's own stop signal is
-                  // SIGINT, a fast shutdown, so do that first; clients see the
-                  // restart at once instead of 30 seconds later.
                   lifecycle: { preStop: { exec: { command: ['pg_ctl', 'stop', '--mode=fast'] } } },
                   readinessProbe: { ...pgIsReady, periodSeconds: 5, timeoutSeconds: 3 },
                   livenessProbe: {

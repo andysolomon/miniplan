@@ -41,7 +41,6 @@ import {
 } from "./errors.ts"
 import { readUploadJson } from "./upload-body.ts"
 
-/** `GET /api/me`, read by `postplan whoami` and `postplan auth login`. */
 const Me = Schema.Struct({
   accountId: Schema.String,
   accountName: Schema.String,
@@ -50,18 +49,11 @@ const Me = Schema.Struct({
   flags: Schema.Array(Schema.String)
 })
 
-/**
- * Upstream reads `req.body?.name` with no other checks: the body may be
- * missing, and a name that is not a non-empty string falls back to the default.
- * The `Null` member is what lets an empty body through: HttpApi decodes an
- * empty JSON body as `null` only when a payload schema encodes to `null`.
- */
 const CreateApiKeyPayload = [Schema.Struct({ name: Schema.optional(Schema.Unknown) }), Schema.Null] as const
 
 const CreatedApiKey = Schema.Struct({
   ok: Schema.Literal(true),
   apiKey: Schema.Struct({ id: Schema.String, name: Schema.String }),
-  /** The secret. It is shown here once and never stored. */
   token: Schema.String
 }).pipe(HttpApiSchema.status(201))
 
@@ -85,7 +77,6 @@ export class ApiKeysGroup extends HttpApiGroup.make("apiKeys")
   .prefix("/api")
 {}
 
-/** One finding of the HTML Policy. Key order follows upstream's objects. */
 const Issue = Schema.Struct({
   path: Schema.optionalKey(Schema.String),
   level: Schema.Literals(["error", "warning"]),
@@ -97,7 +88,6 @@ const Issue = Schema.Struct({
   count: Schema.Number
 })
 
-/** `POST /api/check`, read by `postplan check`. Upstream's `handleCheck` report. */
 const CheckReport = Schema.Struct({
   ok: Schema.Boolean,
   account: Schema.Struct({ id: Schema.String, name: Schema.String, apiKeyName: Schema.String }),
@@ -127,7 +117,6 @@ const CheckReport = Schema.Struct({
   }))
 })
 
-/** An Upload that fails the HTML Policy: 422 with every Issue, as upstream's `handleUpload` answers. */
 export class UploadRejected extends Schema.Error<UploadRejected>("UploadRejected")({
   ok: Schema.Literal(false).pipe(Schema.withConstructorDefault(Effect.succeed(false as const))),
   errors: Schema.Array(Schema.String),
@@ -135,10 +124,6 @@ export class UploadRejected extends Schema.Error<UploadRejected>("UploadRejected
   issues: Schema.Array(Issue)
 }, { httpApiStatus: 422 }) {}
 
-/**
- * `POST /api/uploads`, read by `postplan upload`. Upstream's Receipt: 201 for
- * a new Draft, 200 for a new or unchanged Version of an existing one.
- */
 const Receipt = Schema.Struct({
   ok: Schema.Literal(true),
   created: Schema.Boolean,
@@ -159,11 +144,6 @@ const Receipt = Schema.Struct({
   warnings: Schema.Array(Schema.String)
 })
 
-/**
- * Check and Upload. The body is read by the handler, not by HttpApi, so its
- * size limit can follow the caller's HTML budget and a request without a key
- * is refused before its body is read.
- */
 export class UploadsGroup extends HttpApiGroup.make("uploads")
   .add(
     HttpApiEndpoint.post("check", "/check", {
@@ -188,7 +168,6 @@ export class UploadsGroup extends HttpApiGroup.make("uploads")
   .prefix("/api")
 {}
 
-/** One Draft of `GET /api/drafts`, as upstream's `listAccountDrafts` returns it. Timestamps are ISO strings. */
 const ListedDraft = Schema.Struct({
   draftId: Schema.String,
   slug: Schema.NullOr(Schema.String),
@@ -208,17 +187,10 @@ const ListedDraft = Schema.Struct({
   rawUrl: Schema.String
 })
 
-/** Upstream reads `req.body?.favorite` and answers 400 unless it is a boolean, so the handler checks the type. */
 const FavoritePayload = [Schema.Struct({ favorite: Schema.optional(Schema.Unknown) }), Schema.Null] as const
 
-/** Upstream reads `req.body?.reason`; anything but a non-empty string gets the default reason. */
 const DisablePayload = [Schema.Struct({ reason: Schema.optional(Schema.Unknown) }), Schema.Null] as const
 
-/**
- * Draft management, read by `postplan list`, `favorite` and `unfavorite`.
- * Delete and disable have no CLI command in 0.0.6. A Draft of another
- * Account answers 404, as a missing one does.
- */
 export class DraftsGroup extends HttpApiGroup.make("drafts")
   .add(
     HttpApiEndpoint.get("listDrafts", "/drafts", {
@@ -247,11 +219,6 @@ export class DraftsGroup extends HttpApiGroup.make("drafts")
   .prefix("/api")
 {}
 
-/**
- * `GET /api/drafts/:ref/source`, read by `postplan download`. Drafts are
- * public, so it needs no key; a key only decides `owned`, whether the caller
- * can upload edits back to the same Draft.
- */
 export class DraftSourceGroup extends HttpApiGroup.make("draftSource")
   .add(
     HttpApiEndpoint.get("draftSource", "/drafts/:ref/source", {
@@ -271,7 +238,6 @@ export class DraftSourceGroup extends HttpApiGroup.make("draftSource")
   .prefix("/api")
 {}
 
-/** Postplan's JSON API, as far as miniplan has ported it. */
 export class Api extends HttpApi.make("miniplan").add(ApiKeysGroup).add(UploadsGroup).add(DraftsGroup).add(
   DraftSourceGroup
 ) {}
@@ -311,7 +277,6 @@ const ApiKeysHandlers = HttpApiBuilder.group(
   })
 )
 
-/** The HTTP error for a refused Upload, with upstream's status. */
 const refusedError = ({ error, status }: UploadRefused) => {
   switch (status) {
     case 403:
@@ -325,10 +290,6 @@ const refusedError = ({ error, status }: UploadRefused) => {
   }
 }
 
-/**
- * The client's address. Upstream prefers `X-Real-IP`, which Railway's edge
- * sets, over the socket address.
- */
 const clientIp = (request: HttpServerRequest.HttpServerRequest): string | null =>
   cleanText(request.headers["x-real-ip"]) ?? Option.getOrNull(request.remoteAddress)
 
@@ -411,7 +372,6 @@ const UploadsHandlers = HttpApiBuilder.group(
   })
 )
 
-/** Upstream's `optionalAuth`: the Account behind a Bearer header, or `undefined` for none or a key that does not authenticate. */
 const optionalAccountId = Effect.fn("optionalAccountId")(function*(request: HttpServerRequest.HttpServerRequest) {
   const match = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? "")
   if (match === null) return undefined
@@ -508,7 +468,6 @@ const DraftSourceHandlers = HttpApiBuilder.group(
   })
 )
 
-/** The API's routes, with handlers and the Bearer middleware. Needs `SqlClient` and `DraftStorage`. */
 export const ApiRoutes = HttpApiBuilder.layer(Api).pipe(
   Layer.provide([ApiKeysHandlers, UploadsHandlers, DraftsHandlers, DraftSourceHandlers]),
   Layer.provide([AuthorizationLive, UploadAuthorizationLive])

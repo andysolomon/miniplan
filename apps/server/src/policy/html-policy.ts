@@ -1,25 +1,12 @@
 import { createHash } from "node:crypto"
 import { type DefaultTreeAdapterTypes, parse } from "parse5"
 
-/**
- * The HTML Policy: which HTML may be published. A port of upstream's
- * `src/html-policy.js` (`postplan@0.0.6`), rule for rule and message for
- * message, because the CLI bundles that file as its offline validator and
- * `postplan check` must report the same Issues online and offline.
- *
- * Pure: no Effect services, no I/O. `/api/check` and `/api/uploads` both call
- * `validateUpload` with the caller's limits, so a passing Check means the
- * Upload passes too.
- */
-
 type Node = DefaultTreeAdapterTypes.Node
 type Element = DefaultTreeAdapterTypes.Element
 
 export type IssueLevel = "error" | "warning"
 
-/** One finding in a Page, located by line and column, with a fix. */
 export interface Issue {
-  /** Set only on a multi-page Upload. */
   readonly path?: string
   readonly level: IssueLevel
   readonly code: string
@@ -27,11 +14,9 @@ export interface Issue {
   readonly fix?: string
   readonly line?: number
   readonly column?: number
-  /** Repeats of the same problem are merged into one Issue at the first location. */
   count: number
 }
 
-/** A Page as an Upload body carries it. Either field may be missing or of the wrong type. */
 export interface PageInput {
   readonly path: unknown
   readonly html: unknown
@@ -43,12 +28,10 @@ export interface HtmlValidation {
   readonly warnings: ReadonlyArray<string>
   readonly issues: ReadonlyArray<Issue>
   readonly title: string | null
-  /** The page contains code the browser would run: inline scripts or event handlers. */
   readonly hasScripts: boolean
   readonly bytes: number
   readonly stats: {
     readonly hasInlineScript: boolean
-    /** Sorted, lowercased hosts of absolute `<img src>` URLs. */
     readonly externalImageHosts: ReadonlyArray<string>
   }
 }
@@ -67,7 +50,6 @@ export interface UploadValidation {
   readonly totalBytes: number
   readonly hasScripts: boolean
   readonly title: string | null
-  /** Null unless the Upload is valid: only valid Uploads are stored. */
   readonly contentHash: string | null
 }
 
@@ -84,9 +66,7 @@ const URL_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "src
 
 const BLOCKED_PROTOCOLS = ["javascript:", "vbscript:", "file:"]
 
-// Scripts the browser runs. Inline only: the CSP never allows a script URL.
 const EXECUTABLE_SCRIPT_TYPES = new Set(["", "text/javascript", "application/javascript", "module"])
-// Inert data blocks. The browser never runs these.
 const DATA_SCRIPT_TYPES = new Set([
   "application/json",
   "application/ld+json",
@@ -97,8 +77,6 @@ const DATA_SCRIPT_TYPES = new Set([
   "text/csv"
 ])
 
-// Every token of a <link rel> must be one of these. The serving CSP bounds
-// what they can load (https stylesheets, fonts and icons).
 const ALLOWED_LINK_RELS = new Set([
   "stylesheet",
   "alternate",
@@ -109,8 +87,6 @@ const ALLOWED_LINK_RELS = new Set([
   "dns-prefetch"
 ])
 
-// Event handler content attributes browsers run. Other on* attributes, such
-// as one="x", are inert.
 const EVENT_HANDLER_ATTRS = new Set(
   `abort afterprint animationcancel animationend animationiteration animationstart
   auxclick beforecopy beforecut beforeinput beforematch beforepaste beforeprint
@@ -139,11 +115,8 @@ const EVENT_HANDLER_ATTRS = new Set(
     .map((event) => `on${event}`)
 )
 
-// Tags whose src must already be hosted somewhere: Postplan only hosts HTML.
 const EMBED_SRC_TAGS = new Set(["img", "video", "audio", "source", "track"])
 
-// Browser APIs that fail inside the scripted-draft sandbox, reported as
-// warnings so agents learn before a reader finds a broken page.
 const SANDBOX_APIS = [
   {
     code: "sandbox-storage",
@@ -177,19 +150,13 @@ const SANDBOX_APIS = [
   }
 ] as const
 
-// Multi-page Uploads map each Page path to a URL on the Draft. These first
-// segments are taken by the /v/<n> and /raw aliases and by service routes.
-// Matched case-insensitively, as Express routes are.
 const PAGE_SEGMENT_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
 const RESERVED_PAGE_ROOTS = new Set(["v", "raw", "api", "healthz", "favicon.ico", "favicon.png", "favicon.svg"])
 const MAX_PAGE_PATH_LENGTH = 200
 const MAX_PAGE_PATH_SEGMENTS = 6
 
-// Far above any real document, well below where a recursive serializer would
-// overflow the call stack.
 const MAX_DEPTH = 512
 
-/** Validates one HTML document against the HTML Policy. */
 export function validateHtml(html: unknown, options: { readonly maxBytes?: number } = {}): HtmlValidation {
   const maxBytes = options.maxBytes ?? Infinity
   const issues = createIssueList()
@@ -206,8 +173,6 @@ export function validateHtml(html: unknown, options: { readonly maxBytes?: numbe
 
   let document: Node
   try {
-    // scriptingEnabled: false so <noscript> children parse as real elements:
-    // a reader without JavaScript sees them, so the policy must see them too.
     document = parse(html, { scriptingEnabled: false, sourceCodeLocationInfo: true })
   } catch {
     issues.error("parse-failed", "HTML document could not be parsed.")
@@ -269,8 +234,6 @@ export function validateHtml(html: unknown, options: { readonly maxBytes?: numbe
     }
 
     if (EMBED_SRC_TAGS.has(tagName)) {
-      // srcset candidates are "url descriptor" pairs separated by ", ". Data
-      // URLs contain a comma with no space after it, so they stay whole.
       const references: Array<readonly [string, string | undefined]> = [
         ...["src", "poster"].map((name) => [name, attributes.get(name)] as const),
         ...(attributes.get("srcset") || "")
@@ -292,7 +255,6 @@ export function validateHtml(html: unknown, options: { readonly maxBytes?: numbe
       const name = attr.name.toLowerCase()
       const value = String(attr.value || "").trim()
 
-      // Inline handlers run under the same sandbox as inline scripts.
       if (EVENT_HANDLER_ATTRS.has(name)) {
         hasScripts = true
         scriptSources.push({ node, attr: attr.name, text: value })
@@ -322,7 +284,6 @@ export function validateHtml(html: unknown, options: { readonly maxBytes?: numbe
       issues.error("meta-refresh", "Blocked meta refresh tag.", { node, fix: "Use a normal link." })
     }
 
-    // Record which hosts a Draft pulls images from, for later review.
     if (tagName === "img") {
       const host = externalHost(attributes.get("src"))
       if (host) externalImageHosts.add(host)
@@ -333,8 +294,6 @@ export function validateHtml(html: unknown, options: { readonly maxBytes?: numbe
     }
   }
 
-  // Iterative, so a deeply nested document cannot overflow the stack. Like
-  // upstream, it walks childNodes only: a <template>'s content is not visited.
   let tooDeep = false
   const stack: Array<{ readonly node: Node; readonly depth: number }> = [{ node: document, depth: 0 }]
   while (stack.length) {
@@ -367,10 +326,6 @@ export function validateHtml(html: unknown, options: { readonly maxBytes?: numbe
   return result({ issues, title, hasScripts, bytes, externalImageHosts: [...externalImageHosts].sort() })
 }
 
-/**
- * Validates a whole Upload: one Page, or a folder of Pages that link to each
- * other by relative path, against the caller's limits.
- */
 export function validateUpload(
   pages: ReadonlyArray<PageInput> | unknown,
   { maxBytes = Infinity, maxPages = Infinity }: { readonly maxBytes?: number; readonly maxPages?: number } = {}
@@ -425,7 +380,6 @@ export function validateUpload(
   return uploadResult({ issues, pages: results, totalBytes, hasScripts })
 }
 
-/** The single-line form of an Issue, for human output and the `errors`/`warnings` string arrays. */
 export function formatIssue(issue: Issue): string {
   const location = issue.line ? `line ${issue.line}:${issue.column}` : null
   const where = [issue.path, location].filter(Boolean).join(" ")
@@ -440,7 +394,6 @@ export function formatBytes(bytes: number): string {
   return `${bytes} bytes`
 }
 
-/** Why a Page path cannot be used, or null when it is fine. */
 export function pagePathProblem(path: unknown): string | null {
   if (typeof path !== "string" || !path) return "Page path is missing."
   const segments = path.split("/")
@@ -488,8 +441,6 @@ function uploadResult({ hasScripts, issues, pages, totalBytes }: {
   }
 }
 
-// One Page hashes its bytes, so the value matches Versions stored before
-// multi-page Uploads. A folder hashes its sorted path/hash manifest.
 function uploadContentHash(pages: ReadonlyArray<ValidatedPage>): string {
   if (pages.length === 1) return sha256(pages[0]!.html as string)
   const manifest = pages
@@ -509,8 +460,6 @@ interface IssueOptions {
   readonly fix?: string
 }
 
-// Merges repeats of the same problem into one Issue with a count and the
-// first location, so 500 identical findings stay readable.
 function createIssueList() {
   const byKey = new Map<string, Issue>()
   function add(level: IssueLevel, code: string, message: string, { attr, fix, node }: IssueOptions = {}) {
@@ -558,16 +507,12 @@ function result({ bytes, externalImageHosts, hasScripts, issues, title }: {
   }
 }
 
-// True for paths that point at the author's machine or the Draft's own host,
-// where Postplan serves nothing but HTML pages.
 function isLocalReference(value: string): boolean {
   const raw = String(value || "").trim().toLowerCase()
   if (!raw || raw.startsWith("#")) return false
   return !/^(https?:|data:|blob:|\/\/)/.test(raw)
 }
 
-// The lowercased host of an absolute http(s) or protocol-relative URL, or null
-// for relative paths, data: URIs and anything unparseable.
 function externalHost(value: string | undefined): string | null {
   const raw = String(value || "").trim()
   if (!raw) return null
@@ -577,9 +522,7 @@ function externalHost(value: string | undefined): string | null {
     if (url.protocol === "http:" || url.protocol === "https:") {
       return url.hostname.toLowerCase()
     }
-  } catch {
-    // relative path, data: URI and so on: not an external host
-  }
+  } catch {}
   return null
 }
 

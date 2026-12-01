@@ -26,9 +26,6 @@ jobs:
           --health-retries 10
 
     env:
-      # Each integration test file creates and drops its own database through
-      # this connection. Tests that need it must fail, not skip, when it is
-      # missing in CI.
       TEST_DATABASE_URL: postgres://miniplan:miniplan@localhost:5432/miniplan
 
     steps:
