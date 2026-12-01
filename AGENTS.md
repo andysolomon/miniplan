@@ -29,11 +29,21 @@ pnpm test
 pnpm build
 
 pnpm infra:plan   # what would change
-pnpm infra:up     # create or update the kind cluster "miniplan"
+pnpm infra:up     # fill .env (env:gen), then create or update the kind cluster "miniplan"
 pnpm infra:down   # delete the cluster and every Draft in it
 pnpm url          # print the address
 pnpm smoke        # /livez, /healthz, /readyz
+pnpm restart-check  # marker row and object survive pod restarts; a Postgres outage never restarts the server
+pnpm env:gen      # add missing credentials to the gitignored .env; never changes a set key
 pnpm upstream     # fetch postplan@0.0.6 into .upstream/
+```
+
+Integration tests need a Postgres. Each test file creates, migrates and drops its own `miniplan_test_*` database through `TEST_DATABASE_URL`. Without it they skip locally and fail in CI.
+
+```sh
+export TEST_DATABASE_URL=$(./scripts/test-db.sh)   # throwaway postgres:18.7 on a spare loopback port
+pnpm test
+./scripts/test-db.sh stop
 ```
 
 After `infra:up` the server is at http://127.0.0.1:4210 (node port 30210, registry 5030).
@@ -41,14 +51,18 @@ After `infra:up` the server is at http://127.0.0.1:4210 (node port 30210, regist
 ```sh
 kubectl --context kind-miniplan -n miniplan get pods
 kubectl --context kind-miniplan -n miniplan logs deploy/miniplan -f
+kubectl --context kind-miniplan -n miniplan exec postgres-0 -- psql -U miniplan -c '\dt'
+kubectl --context kind-miniplan -n miniplan exec garage-0 -- /garage bucket list
 ```
+
+Postgres and Garage run as StatefulSets on volumes that survive pod restarts, not `infra:down`. Credentials live in `.env` and reach pods only through Secrets (`envFrom`).
 
 ## Layout
 
 ```
-apps/server   Effect v4 HTTP server
-infra         Alchemy stack: cluster, secrets, workload, exposure. Knobs in app.config.ts.
-scripts       preflight, smoke, public-url, fetch-upstream, Docker wrapper
+apps/server   Effect v4 HTTP server: db/ (client, migrations), storage/ (DraftStorage), http/
+infra         Alchemy stack: cluster, namespace, secrets, postgres, garage, workload, exposure. Knobs in app.config.ts.
+scripts       preflight, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper
 docs          ADRs, the milestone plan and the progress checklist
 plans         the task-level plan
 ```

@@ -1,7 +1,9 @@
 import * as Kubernetes from '@alchemy.run/kubernetes'
 import type { LocalCluster } from '@alchemy.run/kubernetes'
+import type { Input } from 'alchemy'
 import * as Effect from 'effect/Effect'
 import type { AppConfig } from './app.config.ts'
+import type { Namespace } from './namespace.ts'
 import type { ResolvedSecrets } from './secrets.ts'
 import type { Workload } from './workload.ts'
 
@@ -18,7 +20,7 @@ const TUNNEL_UID = 65532
  */
 export const provideExposure = (
   cluster: LocalCluster,
-  namespace: string,
+  namespace: Namespace,
   config: AppConfig,
   workload: Workload,
   secrets: ResolvedSecrets,
@@ -29,7 +31,7 @@ export const provideExposure = (
       manifest: {
         apiVersion: 'v1',
         kind: 'Service',
-        metadata: { name: workload.serviceName, namespace },
+        metadata: { name: workload.serviceName, namespace: namespace.ref },
         spec: {
           type: 'ClusterIP',
           selector: { 'app.kubernetes.io/name': workload.deploymentName },
@@ -43,7 +45,7 @@ export const provideExposure = (
       manifest: {
         apiVersion: 'v1',
         kind: 'Service',
-        metadata: { name: `${config.name}-nodeport`, namespace },
+        metadata: { name: `${config.name}-nodeport`, namespace: namespace.ref },
         spec: {
           type: 'NodePort',
           selector: { 'app.kubernetes.io/name': workload.deploymentName },
@@ -83,7 +85,7 @@ export const provideExposure = (
       manifest: {
         apiVersion: 'apps/v1',
         kind: 'Deployment',
-        metadata: { name: tunnelName, namespace, labels },
+        metadata: { name: tunnelName, namespace: namespace.ref, labels },
         spec: {
           replicas: 1,
           strategy: { type: 'Recreate' },
@@ -140,7 +142,7 @@ export const provideExposure = (
       manifest: {
         apiVersion: 'v1',
         kind: 'Service',
-        metadata: { name: tunnelName, namespace, labels },
+        metadata: { name: tunnelName, namespace: namespace.ref, labels },
         spec: {
           type: 'ClusterIP',
           selector: labels,
@@ -160,7 +162,7 @@ function tunnelArgs(config: AppConfig): string[] {
   return [...metrics, '--url', `http://${config.name}:${config.appPort}`]
 }
 
-function requiredTunnelSecret(secrets: ResolvedSecrets): string {
+function requiredTunnelSecret(secrets: ResolvedSecrets): Input<string> {
   if (secrets.tunnelSecretName === undefined) {
     throw new Error('named publish requires the tunnel Secret')
   }

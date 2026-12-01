@@ -8,3 +8,20 @@ export const serverOptions = {
   host: Config.String("HOST").pipe(Config.withDefault("0.0.0.0")),
   port: Config.Port("PORT").pipe(Config.withDefault(3000))
 }
+
+/** Postgres connection string, as upstream names it. */
+export const databaseUrl = Config.Redacted("DATABASE_URL")
+
+/**
+ * The bucket that holds Draft HTML. The names and defaults match upstream's
+ * `config.js`: the region defaults to `auto` and path-style addressing is on
+ * unless `AWS_S3_FORCE_PATH_STYLE` is `false`.
+ */
+export const storageOptions = Config.all({
+  endpoint: Config.String("AWS_ENDPOINT_URL"),
+  region: Config.String("AWS_DEFAULT_REGION").pipe(Config.withDefault("auto")),
+  bucket: Config.String("AWS_S3_BUCKET_NAME"),
+  accessKeyId: Config.Redacted("AWS_ACCESS_KEY_ID"),
+  secretAccessKey: Config.Redacted("AWS_SECRET_ACCESS_KEY"),
+  forcePathStyle: Config.Boolean("AWS_S3_FORCE_PATH_STYLE").pipe(Config.withDefault(true))
+})

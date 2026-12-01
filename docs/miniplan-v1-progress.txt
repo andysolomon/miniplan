@@ -11,15 +11,15 @@ On completion, move this file and the plan to docs/archive/.
     [x] 1.6 - fetch-upstream script and NOTICE.md
     [x] 1.7 - CI workflow with a Postgres service container
     [x] 1.8 - AGENTS.md
-[ ] 2.0 - Phase 2 - Postgres and Garage, with persistence (#3, W-000002)
-    [ ] 2.1 - gen-env script
-    [ ] 2.2 - Postgres StatefulSet
-    [ ] 2.3 - Garage StatefulSet, self-bootstrapping with the single-node flags
-    [ ] 2.4 - Secrets and stack wiring
-    [ ] 2.5 - Database client and first migration
-    [ ] 2.6 - DraftStorage service, S3 and memory layers
-    [ ] 2.7 - /livez for probes, health checks reach database and bucket
-    [ ] 2.8 - Per-file test databases, test-db script, pod-restart checks
+[x] 2.0 - Phase 2 - Postgres and Garage, with persistence (#3, W-000002)
+    [x] 2.1 - gen-env script
+    [x] 2.2 - Postgres StatefulSet
+    [x] 2.3 - Garage StatefulSet, self-bootstrapping with the single-node flags
+    [x] 2.4 - Secrets and stack wiring
+    [x] 2.5 - Database client and first migration
+    [x] 2.6 - DraftStorage service, S3 and memory layers
+    [x] 2.7 - /livez for probes, health checks reach database and bucket
+    [x] 2.8 - Per-file test databases, test-db script, pod-restart checks
 [ ] 3.0 - Phase 3 - API Key auth (#4, W-000003)
     [ ] 3.1 - Ids and hashing
     [ ] 3.2 - API Key domain and Bootstrap Key
