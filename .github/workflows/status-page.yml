@@ -1,0 +1,62 @@
+name: Status Page
+
+# Rebuilds the miniplan status page from the sub-issues of the PRD (#1) and
+# uploads it to its Postplan draft, so the link in every story stays current.
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+  issues:
+    types: [closed, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+# A merge closes its issues a moment later; the newer run replaces the older.
+concurrency:
+  group: status-page
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Build and publish
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true) ||
+      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'epic: miniplan-v1'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Build the page
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/status-page/build.mts dist/status-page/index.html
+
+      - name: Upload to Postplan
+        env:
+          POSTPLAN_API_KEY: ${{ secrets.POSTPLAN_API_KEY }}
+        run: |
+          if [ -z "$POSTPLAN_API_KEY" ]; then
+            echo "::warning::POSTPLAN_API_KEY is not set, so the page was built but not uploaded."
+            exit 0
+          fi
+          draft=$(jq -r .draft scripts/status-page/plan.json)
+          npx -y postplan@0.0.6 upload dist/status-page/index.html --draft "$draft" --json
+
+      - name: Keep the page with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: status-page
+          path: dist/status-page/index.html
