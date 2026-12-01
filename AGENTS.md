@@ -12,7 +12,8 @@ Read first: `GLOSSARY.md` (use these terms exactly), `docs/adr/` (three decision
 - **Pins are exact.** `effect` and the `@effect/*` packages stay at `4.1.7`, Alchemy at `2.0.0-beta.87`. Upgrades are their own change.
 - **Relative imports end in `.ts`.** Node runs the source directly in development; the build rewrites the extensions.
 - **Infra is Alchemy only.** No kind config file, no Helm, no YAML manifests. Add Kubernetes objects as `Kubernetes.Manifest` in `infra/`.
-- **Keep the status page current.** https://61xmf7ey4te0.postplan.dev is linked from every issue and shows the progress, the goal, the schedule and the process before and after. When a slice merges, rebuild and republish it by `docs/status/README.md`.
+- **The status page is the shared picture.** https://61xmf7ey4te0.postplan.dev is linked from every issue and shows what is built, the waves of stories that can run side by side, the schedule and the process before and after. It rebuilds from GitHub when a pull request merges (`scripts/status-page/`, `.github/workflows/status-page.yml`). For it to see a story, make the story a sub-issue of the PRD (#1), record its blockers as GitHub "blocked by" links, give it a `size:` label, and write `Closes #<issue>` in its pull request.
+- **Waves are computed.** Wave 1 is every story whose blockers are all built. A story needs only its own blockers, not the whole wave before it. Start the story on the longest chain first.
 - **Stage files by name.** `main` gained its `.gitignore` with slice 1; on a branch cut before that, `git add -A` sweeps in `node_modules`. Check `git status` before committing.
 - **One slice, one branch, one pull request.** Branch `feat/W-00000N-<slug>`, body `Closes #<issue>`. Every acceptance criterion in the issue has a `Verify:` line; run it and say what happened.
 
