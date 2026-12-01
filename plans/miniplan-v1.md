@@ -200,7 +200,7 @@ The HTML Policy as a pure module and `POST /api/check` on top of it.
 
 - [x] `postplan upload e2e/fixtures/plan.html --new --json` returns `"ok": true` with a URL under `http://127.0.0.1:4210/d/`
 - [x] `curl <url> | cmp - e2e/fixtures/plan.html` exits 0
-- [x] `/raw`, `/v/1/raw`, the trailing-slash redirect, the `X-Postplan-*` headers and both CSP forms are asserted
+- [x] `/raw`, `/v/1/raw`, the single-page root served with 200 as upstream serves it, the `X-Postplan-*` headers and both CSP forms are asserted
 - [x] Identical content keeps Version 1; changed content makes Version 2 and Version 1 stays addressable
 - [x] Two changed uploads at once become Versions 2 and 3, with no server error
 - [x] A failing page returns 422 and stores nothing; unknown and foreign Drafts return 404

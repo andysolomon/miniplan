@@ -136,7 +136,8 @@ interface VersionRow extends PageRow {
 
 /**
  * Draft routes: `/d/<ref>`, `/d/<ref>/raw`, `/d/<ref>/v/<n>`, the same under
- * `v/<n>/`, and Page paths. Any other GET answers upstream's 404 page.
+ * `v/<n>/`, and Page paths. Any other request answers upstream's 404 page,
+ * with the global headers, whatever its method.
  *
  * A wildcard on the plain router: the find-my-way router always prefers the
  * API's static routes, so this only sees paths nothing else claims.
@@ -191,6 +192,8 @@ export const ServeRoutes = HttpRouter.use(
      * the index Page, and anything else names a Page of a multi-page Version.
      */
     const serveDraft = Effect.fn("serveDraft")(function*(request: HttpServerRequest.HttpServerRequest) {
+      // Upstream serves Drafts on GET only; every other method gets its 404 page.
+      if (request.method !== "GET" && request.method !== "HEAD") return notFound
       const queryStart = request.url.indexOf("?")
       const path = queryStart === -1 ? request.url : request.url.slice(0, queryStart)
       const query = queryStart === -1 ? "" : request.url.slice(queryStart)
@@ -245,7 +248,7 @@ export const ServeRoutes = HttpRouter.use(
     })
 
     yield* router.add(
-      "GET",
+      "*",
       "/*",
       (request) =>
         serveDraft(request).pipe(

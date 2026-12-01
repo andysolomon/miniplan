@@ -1,5 +1,6 @@
 import { assert, layer } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import { HttpClient, HttpClientRequest } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { describe, it } from "vitest"
 import { draftContentSecurityPolicy } from "../src/http/serve.ts"
@@ -151,6 +152,36 @@ describe.skipIf(!hasTestDatabase)("GET /d/<ref>", () => {
         yield* sql`UPDATE drafts SET disabled_at = now() WHERE id = ${disabled}`
         assert.strictEqual((yield* get(`/d/${deleted}`)).status, 404)
         assert.strictEqual((yield* get(`/d/${disabled}`)).status, 404)
+      }))
+
+    it.effect("a method other than GET on a Draft gets the 404 page with the global headers", () =>
+      Effect.gen(function*() {
+        const { body } = yield* upload({ html: page("Post me") })
+        const response = yield* HttpClient.execute(HttpClientRequest.post(`/d/${body.draftId}`))
+        assert.strictEqual(response.status, 404)
+        assert.include(yield* response.text, "<h1>Draft not found</h1>")
+        assert.strictEqual(response.headers["cache-control"], "no-store")
+        assert.strictEqual(response.headers["x-content-type-options"], "nosniff")
+      }))
+
+    // A smoke test only: #7 owns the multi-page cases.
+    it.effect("a two-page Draft redirects its root to a slash and serves a Page by clean URL", () =>
+      Effect.gen(function*() {
+        const index = page("Report", "<a href=\"details\">details</a>")
+        const details = page("Details")
+        const { body, status } = yield* upload({
+          files: [{ path: "index.html", html: index }, { path: "details.html", html: details }]
+        })
+        assert.strictEqual(status, 201)
+        assert.isTrue(body.versionUrl.endsWith("/v/1/"))
+        assert.deepStrictEqual(body.pages.map((page: any) => page.path), ["index.html", "details.html"])
+        const root = `/d/${body.draftId}`
+        const redirect = yield* get(root)
+        assert.strictEqual(redirect.status, 302)
+        assert.strictEqual(redirect.headers.location, `${root}/`)
+        assert.strictEqual((yield* get(`${root}/`)).text, index)
+        assert.strictEqual((yield* get(`${root}/details`)).text, details)
+        assert.strictEqual((yield* get(`${root}/v/1/details.html`)).text, details)
       }))
 
     it.effect("the API's routes still win over the Draft wildcard", () =>

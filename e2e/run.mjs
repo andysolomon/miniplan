@@ -262,7 +262,9 @@ const steps = [
     expect(receipt.action === "created", `action is ${receipt.action}`, output(result))
     expect(/^[0-9a-z]{12}$/.test(receipt.draftId ?? ""), "draftId is not 12 characters of [0-9a-z]", output(result))
     expect(receipt.versionNumber === 1, `versionNumber is ${receipt.versionNumber}`, output(result))
-    expect(receipt.url === `${apiUrl}/d/${receipt.draftId}`, `url is ${receipt.url}`, output(result))
+    // The path, not the origin: the server names its configured base URL, which
+    // need not be the address this run was given.
+    expect(new URL(receipt.url).pathname === `/d/${receipt.draftId}`, `url is ${receipt.url}`, output(result))
     expect(/^[0-9a-f]{64}$/.test(receipt.contentHash ?? ""), "contentHash is not a SHA-256", output(result))
     state.draft = receipt
   }],

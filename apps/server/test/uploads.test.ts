@@ -26,14 +26,16 @@ describe.skipIf(!hasTestDatabase)("POST /api/uploads", () => {
   layer(TestServer)((it) => {
     it.effect("a page that fails the HTML Policy returns 422 with its Issues and stores nothing", () =>
       Effect.gen(function*() {
+        const before = yield* counts
+        const objects = storage.objects.size
         const { body, status } = yield* upload({ html: page("Bad", "<form></form>") })
         assert.strictEqual(status, 422)
         assert.deepStrictEqual(Object.keys(body), ["ok", "errors", "warnings", "issues"])
         assert.strictEqual(body.ok, false)
         assert.deepStrictEqual(body.issues.map((issue: any) => issue.code), ["blocked-tag"])
         assert.strictEqual(body.errors.length, 1)
-        assert.deepStrictEqual(yield* counts, { drafts: 0, versions: 0, events: 0 })
-        assert.strictEqual(storage.objects.size, 0)
+        assert.deepStrictEqual(yield* counts, before)
+        assert.strictEqual(storage.objects.size, objects)
       }))
 
     it.effect("one valid page creates a Draft with a 12-character id and Version 1, and returns the Receipt", () =>
