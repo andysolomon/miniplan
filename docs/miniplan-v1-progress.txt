@@ -55,9 +55,9 @@ On completion, move this file and the plan to docs/archive/.
     [ ] 8.3 - Deferred-feature and persistence steps in e2e
     [ ] 8.4 - README
     [ ] 8.5 - Gate run from a fresh clone
-[ ] 9.0 - Phase 9 - Register miniplan elsewhere (#10, W-000009, HITL)
-    [ ] 9.1 - platform catalog row and pull request
-    [ ] 9.2 - kind-app-template port row and pull request
+[x] 9.0 - Phase 9 - Register miniplan elsewhere (#10, W-000009, HITL)
+    [x] 9.1 - platform catalog row and pull request
+    [x] 9.2 - kind-app-template port row and pull request
 [ ] 10.0 - Ship & archive
     [ ] 10.1 - Close PRD #1 once the exit gate is met
     [ ] 10.2 - On completion: move docs/miniplan-v1-IMPLEMENTATION_PLAN.md + docs/miniplan-v1-progress.txt to docs/archive/

@@ -302,13 +302,15 @@ A catalog row in the `platform` repo and a port row in the template. Both are pu
 
 ### Acceptance criteria
 
-- [ ] `catalog/apps.ts` has a miniplan row with `runtime: "kind"` and `provision: false`; `bun run plan` creates nothing for it
-- [ ] `PORTS.md` in `kind-app-template` lists 4210 / 30210 / 5030 for miniplan
+- [x] `catalog/apps.ts` has a miniplan row with `runtime: "kind"` and `provision: false`; `bun run plan` creates nothing for it
+- [x] `PORTS.md` in `kind-app-template` lists 4210 / 30210 / 5030 for miniplan
 
 ### Tasks
 
-- [ ] 9.1 Platform repo: add the row, run `bun run typecheck`, `bun test` and `bun run plan`, open a pull request.
-- [ ] 9.2 Template repo: add the row, open a pull request.
+- [x] 9.1 Platform repo: add the row, run `bun run typecheck`, `bun test` and `bun run plan`, open a pull request.
+- [x] 9.2 Template repo: add the row, open a pull request.
+
+Merged as [platform#10](https://github.com/andysolomon/platform/pull/10) (`clouds: []`, since miniplan serves on loopback only; `Plan: no changes` locally and in CI) and [kind-app-template#1](https://github.com/andysolomon/kind-app-template/pull/1). Nothing was deployed.
 
 ---
 
