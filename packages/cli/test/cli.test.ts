@@ -16,12 +16,14 @@ let work: string
 const savedEnv = { ...process.env }
 // The real state folders, read before any test changes HOME.
 const realState = [".miniplan", ".postplan"].map((name) => path.join(os.homedir(), name))
-const stamp = (dir: string) => {
-  try {
-    return String(fs.statSync(dir).mtimeMs)
-  } catch {
-    return "absent"
-  }
+/** Every file under `dir` with its size and modification time, or "absent". */
+const stamp = (dir: string): string => {
+  if (!fs.existsSync(dir)) return "absent"
+  return fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .sort()
+    .map((file) => `${file}:${fs.statSync(file).size}:${fs.statSync(file).mtimeMs}`)
+    .join("\n")
 }
 const realBefore = realState.map(stamp)
 afterAll(() => {
@@ -41,7 +43,10 @@ beforeEach(() => {
 
 afterEach(() => {
   process.chdir(savedCwd)
-  process.env = { ...savedEnv }
+  // Mutate, never replace, process.env: a plain object would cut it off from
+  // the real environment that child processes and os.homedir() read.
+  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key]
+  Object.assign(process.env, savedEnv)
   fs.rmSync(home, { recursive: true, force: true })
   fs.rmSync(work, { recursive: true, force: true })
 })
@@ -93,6 +98,10 @@ beforeAll(async () => {
       return send(200, { ok: true, accountId: "acct_bootstrap", accountName: "Bootstrap Account", apiKeyId: "key_1", apiKeyName: "CLI", flags: [] })
     }
     if (request.url === "/api/uploads") {
+      if (body.draftId === "gonegonegone") return send(404, { ok: false, error: "Draft not found." })
+      if (typeof body.html === "string" && body.html.includes("<form")) {
+        return send(422, { ok: false, error: "HTML failed validation.", errors: ["line 1:1: Blocked <form> tag."], issues: [{ level: "error", message: "Blocked <form> tag." }] })
+      }
       const existing = typeof body.draftId === "string"
       return send(existing ? 200 : 201, {
         ok: true,
@@ -109,6 +118,25 @@ beforeAll(async () => {
     if (request.url === "/api/drafts/nope" && request.method === "DELETE") return send(404, { ok: false, error: "Draft not found." })
     if (request.url === "/api/drafts/abc123def456/disable") return send(200, { ok: true })
     if (request.url === "/api/check") return send(200, { ok: true, issues: [] })
+    if (request.url === "/api/drafts" && request.method === "GET") {
+      return send(200, { ok: true, drafts: [{ draftId: "abc123def456", slug: "demo", title: "Plan" }] })
+    }
+    if (request.url === "/api/drafts/abc123def456/favorite") return send(200, { ok: true, draftId: "abc123def456" })
+    const source = request.url?.match(/^\/api\/drafts\/([^/]+)\/source$/)?.[1]
+    if (source !== undefined) {
+      const sources: Record<string, unknown> = {
+        abc123def456: { ok: true, draftId: "abc123def456", title: "Plan", versionNumber: 3, owned: true, pages: [{ path: "index.html", html: "<p>three</p>" }] },
+        multipage001: {
+          ok: true, draftId: "multipage001", title: "Report", versionNumber: 1, owned: false,
+          pages: [{ path: "index.html", html: "<p>i</p>" }, { path: "docs/index.html", html: "<p>d</p>" }]
+        },
+        escapepage01: { ok: true, draftId: "escapepage01", title: "Bad", versionNumber: 1, owned: true, pages: [{ path: "index.html", html: "i" }, { path: "../evil.html", html: "e" }] },
+        traversal001: { ok: true, draftId: "../escaped", title: "Bad", versionNumber: 1, owned: true, pages: [{ path: "index.html", html: "e" }] },
+        nopages00001: { ok: true, draftId: "nopages00001", title: "Empty", versionNumber: 1, owned: true, pages: [] }
+      }
+      const found = sources[source]
+      return found === undefined ? send(404, { ok: false, error: "Draft not found." }) : send(200, found)
+    }
     return send(404, { ok: false, error: "Not found." })
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
@@ -207,6 +235,86 @@ describe("run", () => {
     const fresh = capture()
     expect(await run(["upload", "plan.html", "--api-url", apiUrl, "--new"], fresh.io, "0.0.0")).toBe(0)
     expect(seen[2]!.body.draftId).toBeNull()
+  })
+
+  it("upload with --draft reports the Draft as updated", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    fs.writeFileSync(path.join(work, "plan.html"), "<p>x</p>")
+    const first = capture()
+    await run(["upload", "plan.html", "--api-url", apiUrl, "--draft", "abc123def456", "--json"], first.io, "0.0.0")
+    expect(JSON.parse(first.text()).action).toBe("updated")
+  })
+
+  it("upload failures exit 1, with JSON, the server's errors, and a hint for a stale saved Draft", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    fs.writeFileSync(path.join(work, "bad.html"), "<form></form>")
+    const json = capture()
+    expect(await run(["upload", "bad.html", "--api-url", apiUrl, "--json"], json.io, "0.0.0")).toBe(1)
+    expect(JSON.parse(json.text())).toMatchObject({ ok: false, status: 422, errors: ["line 1:1: Blocked <form> tag."] })
+    const text = capture()
+    expect(await run(["upload", "bad.html", "--api-url", apiUrl], text.io, "0.0.0")).toBe(1)
+    expect(text.errors()).toBe("Upload refused (HTTP 422): HTML failed validation.\n- line 1:1: Blocked <form> tag.")
+
+    fs.writeFileSync(path.join(work, "plan.html"), "<p>x</p>")
+    saveDraftBinding(apiUrl, path.join(fs.realpathSync(work), "plan.html"), { draftId: "gonegonegone" })
+    const stale = capture()
+    expect(await run(["upload", "plan.html", "--api-url", apiUrl], stale.io, "0.0.0")).toBe(1)
+    expect(stale.errors()).toContain("Re-run with --new to publish a new Draft.")
+  })
+
+  it("download writes a new file each time, never overwriting, and saves the Draft for that path", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    fs.writeFileSync(path.join(work, "abc123def456-v3.html"), "mine")
+    const result = capture()
+    expect(await run(["download", `${apiUrl}/d/abc123def456`, "--api-url", apiUrl, "--json"], result.io, "0.0.0")).toBe(0)
+    const receipt = JSON.parse(result.text())
+    const real = fs.realpathSync(work)
+    expect(receipt.path).toBe(path.join(real, "abc123def456-v3-2.html"))
+    expect(fs.readFileSync(path.join(work, "abc123def456-v3.html"), "utf8")).toBe("mine")
+    expect(fs.readFileSync(receipt.path, "utf8")).toBe("<p>three</p>")
+    expect(receipt.uploadCommand).toBe(`miniplan upload abc123def456-v3-2.html --draft abc123def456 --api-url ${apiUrl}`)
+    expect(findDraftBinding(apiUrl, receipt.path)?.draftId).toBe("abc123def456")
+  })
+
+  it("download writes a multi-page Draft as a folder, and someone else's copy uploads with --new", async () => {
+    const result = capture()
+    expect(await run(["download", "multipage001", "--api-url", apiUrl, "--json"], result.io, "0.0.0")).toBe(0)
+    const receipt = JSON.parse(result.text())
+    expect(fs.readFileSync(path.join(receipt.path, "docs", "index.html"), "utf8")).toBe("<p>d</p>")
+    expect(receipt.uploadCommand).toContain("--new")
+    expect(findDraftBinding(apiUrl, receipt.path)).toBeNull()
+  })
+
+  it("download refuses to write outside the current folder, or with no pages", async () => {
+    for (
+      const [ref, message] of [
+        ["escapepage01", "Refusing to write a page outside"],
+        ["traversal001", "invalid Draft id or Version"],
+        ["nopages00001", "the server sent no pages"]
+      ] as const
+    ) {
+      const result = capture()
+      expect(await run(["download", ref, "--api-url", apiUrl], result.io, "0.0.0"), ref).toBe(1)
+      expect(result.errors(), ref).toContain(message)
+    }
+    expect(fs.existsSync(path.join(work, "..", "escaped-v1.html"))).toBe(false)
+    expect(fs.existsSync(path.join(work, "..", "evil.html"))).toBe(false)
+  })
+
+  it("favorite prints JSON, and delete finds a Draft by its custom URL name", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    const favorite = capture()
+    expect(await run(["favorite", "abc123def456", "--api-url", apiUrl, "--json"], favorite.io, "0.0.0")).toBe(0)
+    expect(JSON.parse(favorite.text())).toEqual({ ok: true, draftId: "abc123def456", favorite: true })
+    const deleted = capture()
+    expect(await run(["delete", "demo", "--api-url", apiUrl], deleted.io, "0.0.0")).toBe(0)
+    expect(seen.at(-1)).toMatchObject({ method: "DELETE", url: "/api/drafts/abc123def456" })
+  })
+
+  it("an undecodable Draft URL is a clean error", async () => {
+    const result = capture()
+    expect(await run(["download", `${apiUrl}/d/%E0/`, "--api-url", apiUrl], result.io, "0.0.0")).toBe(1)
+    expect(result.errors()).toContain("Not a valid Draft URL")
   })
 
   it("upload refuses --new with --draft", async () => {

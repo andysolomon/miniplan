@@ -46,7 +46,7 @@ Commands:
   delete <draft>          Delete a Draft; its URL stops serving
   disable <draft>         Stop serving a Draft but keep it
 
-<draft> is a Draft id or a Draft URL.
+<draft> is a Draft id, a Draft URL, or a custom URL name.
 
 Options:
   --api-url <url>         Server address (default: MINIPLAN_API_URL, the saved one, or ${defaultApiUrl})
@@ -59,6 +59,9 @@ Options:
   -h, --help              Print this help
 
 Keys come from MINIPLAN_API_KEY or ~/.miniplan/credentials.json.`
+
+/** Draft ids are 12 characters of [0-9a-z]; this also admits a Slug's shape. */
+const draftIdPattern = /^[0-9a-z][0-9a-z-]*$/
 
 const options = {
   "api-url": { type: "string" },
@@ -89,8 +92,8 @@ const accepts: Record<string, ReadonlyArray<keyof Flags>> = {
   check: ["api-url", "json"],
   upload: ["api-url", "json", "draft", "new", "description"],
   list: ["api-url", "json"],
-  favorite: ["api-url"],
-  unfavorite: ["api-url"],
+  favorite: ["api-url", "json"],
+  unfavorite: ["api-url", "json"],
   download: ["api-url", "json"],
   delete: ["api-url", "json"],
   disable: ["api-url", "json", "reason"]
@@ -420,7 +423,8 @@ class Context {
       body: { favorite }
     })
     if (!ok) throw new CliError(body.error || "Failed to update favorites.")
-    this.io.out(favorite ? `Added ${ref} to favorites.` : `Removed ${ref} from favorites.`)
+    if (this.flags.json) this.json({ ok: true, draftId: body.draftId ?? ref, favorite })
+    else this.io.out(favorite ? `Added ${ref} to favorites.` : `Removed ${ref} from favorites.`)
     return 0
   }
 
@@ -433,10 +437,17 @@ class Context {
     })
     if (!ok) throw new CliError(`Download failed (HTTP ${status}): ${body.error || "unknown error"}`)
 
-    // Never overwrite: "<id>-v3.html", then "<id>-v3-2.html", and so on.
-    const pages = body.pages as Array<{ path: string; html: string }>
+    // The server names the file, so check what it sent before writing: the
+    // name must be a plain Draft id and Version, landing in this folder.
+    const pages = body.pages as Array<{ path: string; html: string }> | undefined
+    if (!Array.isArray(pages) || pages.length === 0) throw new CliError("Download failed: the server sent no pages.")
+    if (typeof body.draftId !== "string" || !draftIdPattern.test(body.draftId) || !Number.isInteger(body.versionNumber)) {
+      throw new CliError("Download failed: the server sent an invalid Draft id or Version.")
+    }
     const multiPage = pages.length > 1
+    // Never overwrite: "<id>-v3.html", then "<id>-v3-2.html", and so on.
     const target = uniquePath(path.resolve(`${body.draftId}-v${body.versionNumber}${multiPage ? "" : ".html"}`))
+    if (path.dirname(target) !== path.resolve(".")) throw new CliError(`Refusing to write outside ${path.resolve(".")}`)
     if (multiPage) {
       fs.mkdirSync(target)
       for (const page of pages) {
@@ -484,9 +495,20 @@ class Context {
     return 0
   }
 
+  /**
+   * The Draft id for `ref`. Delete and disable take an id only; a Slug is
+   * looked up in the Account's Drafts.
+   */
+  private async draftIdOf(ref: string, apiUrl: string, apiKey: string | undefined): Promise<string> {
+    if (draftIdPattern.test(ref) && ref.length === 12) return ref
+    const { body, ok } = await this.request(`${apiUrl}/api/drafts`, { apiKey })
+    const match = ok ? (body.drafts ?? []).find((draft: Record<string, any>) => draft.slug === ref) : undefined
+    return match?.draftId ?? ref
+  }
+
   async remove(input: string) {
     const { apiKey, apiUrl } = this.auth()
-    const ref = parseDraftRef(input)
+    const ref = await this.draftIdOf(parseDraftRef(input), apiUrl, apiKey)
     const { body, ok, status } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}`, {
       apiKey,
       method: "DELETE"
@@ -499,7 +521,7 @@ class Context {
 
   async disable(input: string) {
     const { apiKey, apiUrl } = this.auth()
-    const ref = parseDraftRef(input)
+    const ref = await this.draftIdOf(parseDraftRef(input), apiUrl, apiKey)
     const { body, ok, status } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}/disable`, {
       apiKey,
       body: this.flags.reason === undefined ? {} : { reason: this.flags.reason }

@@ -6,7 +6,7 @@ The command-line client for [miniplan](https://github.com/andysolomon/miniplan),
 npx miniplan upload ./plan.html
 ```
 
-It needs Node 20 or newer and has no dependencies.
+It needs Node 22 or newer and has no dependencies.
 
 ## Log in
 
@@ -23,7 +23,7 @@ The key and the address are saved in `~/.miniplan` (the key with mode 600), so l
 | Command | What it does |
 | --- | --- |
 | `auth login` | Paste a key from `<server>/cli/auth` and save it |
-| `auth set <key>` | Save a key |
+| `auth set <key>` | Save a key. It lands in your shell history; prefer `auth login` or `MINIPLAN_API_KEY` |
 | `auth logout` | Remove the saved key |
 | `whoami` | Show the Account and key in use |
 | `check [path]` | Validate a page or folder against the server's HTML Policy without publishing |
@@ -34,7 +34,7 @@ The key and the address are saved in `~/.miniplan` (the key with mode 600), so l
 | `delete <draft>` | Delete a Draft; its URL stops serving |
 | `disable <draft>` | Stop serving a Draft but keep it in the list |
 
-`<draft>` is a Draft id or a Draft URL. Every command takes `--api-url`, and all but the `auth` and favorite commands take `--json`. `upload` takes `--draft <id>`, `--new` and `--description <text>`; `disable` takes `--reason <text>`.
+`<draft>` is a Draft id, a Draft URL, or a custom URL name. Every command but `auth logout` takes `--api-url`, and every command but `auth` takes `--json`. `upload` takes `--draft <id>`, `--new` and `--description <text>`; `disable` takes `--reason <text>`.
 
 Uploading the same path again updates the same Draft: the CLI remembers which Draft each path went to, per server, in `~/.miniplan/drafts/`. Identical content keeps the current Version; changed content makes a new one.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // End-to-end steps: the real Postplan CLI (postplan@0.0.6), then our own
-// `miniplan` CLI (packages/cli, run from source), against a running miniplan,
+// `miniplan` CLI (packages/cli, built here first), against a running miniplan,
 // by default the kind cluster at http://127.0.0.1:<HOST_PORT>.
 //
 //   pnpm e2e                    against the cluster
@@ -114,10 +114,11 @@ const postplan = async (args, { apiKey = bootstrapKey, input } = {}) => {
   }
 }
 
-const miniplanCli = resolve(root, "packages/cli/src/main.ts")
+const cliPackage = resolve(root, "packages/cli")
+const miniplanCli = resolve(cliPackage, "dist/main.js")
 
 /**
- * Runs our own CLI from source, in the same temporary HOME. `apiKey`, when
+ * Runs our own CLI, as built for npm, in the same temporary HOME. `apiKey`, when
  * given, is passed as MINIPLAN_API_KEY; otherwise the CLI uses the key it
  * saved. Every call names the server with --api-url.
  */
@@ -536,6 +537,12 @@ const steps = [
     expect(result.code === 0, "list --json did not exit 0", output(result))
     const ids = JSON.parse(result.stdout).map((draft) => draft.draftId)
     expect(!ids.includes(id), `${id} is still listed`, ids.join(" "))
+  }],
+  ["the miniplan CLI builds, and its bin prints the package version", async () => {
+    await run(resolve(cliPackage, "node_modules/.bin/tsc"), ["-p", "tsconfig.build.json"], { cwd: cliPackage, timeout: 120_000 })
+    const { version } = JSON.parse(readFileSync(resolve(cliPackage, "package.json"), "utf8"))
+    const result = await miniplan(["--version"])
+    expect(result.code === 0 && result.stdout.trim() === version, `--version printed ${result.stdout.trim()}`, output(result))
   }],
   ["miniplan auth login takes a key from the key page and saves it in ~/.miniplan", async () => {
     const token = await mintFromPage()

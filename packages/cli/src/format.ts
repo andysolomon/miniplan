@@ -66,7 +66,13 @@ export const parseDraftRef = (input: string): string => {
     throw new CliError(`Not a valid URL: ${input}`)
   }
   const match = url.pathname.match(/^\/d\/([^/]+)/)
-  if (match) return decodeURIComponent(match[1]!).toLowerCase()
+  if (match) {
+    try {
+      return decodeURIComponent(match[1]!).toLowerCase()
+    } catch {
+      throw new CliError(`Not a valid Draft URL: ${input}`)
+    }
+  }
   throw new CliError(`${input} is not a miniplan Draft URL.`)
 }
 

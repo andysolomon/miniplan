@@ -13,8 +13,9 @@ import { CliError } from "./errors.ts"
 export const defaultApiUrl = "http://127.0.0.1:4210"
 
 /**
- * `HOME` as it is now. `os.homedir()` alone can miss a `HOME` changed inside
- * the process, as tests and wrappers do, and would then write to the real one.
+ * `HOME` as the environment has it now. `os.homedir()` reads the process's
+ * real environment, which a program that replaces `process.env` (as a test
+ * may) no longer changes; it would then write to the real home folder.
  */
 const currentHome = () => process.env.HOME || os.homedir()
 

@@ -7,7 +7,7 @@ Read first: `GLOSSARY.md` (use these terms exactly), `docs/adr/` (three decision
 ## Rules
 
 - **Upstream is the spec.** miniplan speaks the wire protocol of `postplan@0.0.6`. Run `pnpm upstream` and read `.upstream/package/src/` before porting a feature. Where the plan and upstream disagree, upstream wins for anything the CLI can observe.
-- **Never touch the real credentials.** The Postplan CLI writes to `~/.postplan` and ours to `~/.miniplan`. Every CLI call in a test or script sets `HOME` to a temporary folder and passes the API URL and key (`POSTPLAN_*` or `MINIPLAN_*`). Inside a test process, change `process.env.HOME`; `os.homedir()` may not follow it.
+- **Never touch the real credentials.** The Postplan CLI writes to `~/.postplan` and ours to `~/.miniplan`. Every CLI call in a test or script sets `HOME` to a temporary folder and passes the API URL and key (`POSTPLAN_*` or `MINIPLAN_*`). In a test, set `process.env.HOME` and never replace `process.env` itself: `os.homedir()` stops following a replaced one, and writes would land in the real home folder.
 - **Check Effect APIs against the installed package.** Effect v4 is new. Read `node_modules/effect/ai-docs/src/` (worked examples) and the `.d.ts` files before using an API. Do not rely on memory of Effect v3.
 - **Pins are exact.** `effect` and the `@effect/*` packages stay at `4.1.7`, Alchemy at `2.0.0-beta.87`. Upgrades are their own change.
 - **Relative imports end in `.ts`.** Node runs the source directly in development; the build rewrites the extensions.
