@@ -1,0 +1,10 @@
+node_modules
+dist
+.alchemy
+infra/.alchemy
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.upstream
+.DS_Store
