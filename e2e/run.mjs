@@ -285,6 +285,7 @@ const steps = [
     const { receipt, result } = await uploadJson([edited, "--draft", state.draft.draftId])
     expect(result.code === 0 && receipt.ok === true, "changed upload was not ok", output(result))
     expect(receipt.action === "updated" && receipt.versionNumber === 2, "changed upload is not Version 2", output(result))
+    state.edited = { file: edited, versionNumber: receipt.versionNumber }
     const root = state.draft.url
     for (const [url, file] of [[`${root}/v/1/raw`, join(fixtures, "plan.html")], [`${root}/v/2/raw`, edited], [root, edited]]) {
       const { detail, same } = await sameBytes(url, file)
@@ -294,6 +295,7 @@ const steps = [
   ["a scripted Draft is served with the sandbox policy, a plain one with script-src 'none'", async () => {
     const { receipt, result } = await uploadJson([join(fixtures, "scripted.html"), "--new"])
     expect(result.code === 0 && receipt.ok === true, "scripted upload was not ok", output(result))
+    state.scripted = receipt
     const scripted = await fetch(receipt.url, { signal: AbortSignal.timeout(30_000) })
     const plain = await fetch(state.draft.url, { signal: AbortSignal.timeout(30_000) })
     const policy = (response) => response.headers.get("content-security-policy") ?? ""
@@ -343,6 +345,74 @@ const steps = [
       const location = new URL(response.headers.get("location") ?? "", from).href
       expect(response.status === 302 && location === to, `${from} answered ${response.status} to ${location}`)
     }
+  }],
+  ["list shows the Drafts uploaded earlier in the run", async () => {
+    const result = await postplan(["list"])
+    expect(result.code === 0, "list did not exit 0", output(result))
+    for (const url of [state.draft.url, state.scripted.url]) {
+      expect(result.stdout.includes(url), `list does not show ${url}`, output(result))
+    }
+  }],
+  ["favorite moves a Draft to the top of the list, and unfavorite moves it back", async () => {
+    // `list --json` prints the API's drafts in the order the server sorted them.
+    const order = async () => {
+      const result = await postplan(["list", "--json"])
+      expect(result.code === 0, "list --json did not exit 0", output(result))
+      return JSON.parse(result.stdout).map((draft) => draft.draftId)
+    }
+    const target = state.draft.draftId
+    const before = await order()
+    expect(before[0] !== target, `${target} is already first`, before.join(" "))
+
+    const favorite = await postplan(["favorite", target])
+    expect(favorite.code === 0, "favorite did not exit 0", output(favorite))
+    const favored = await order()
+    expect(favored[0] === target, `${target} is not first after favorite`, favored.join(" "))
+
+    const unfavorite = await postplan(["unfavorite", target])
+    expect(unfavorite.code === 0, "unfavorite did not exit 0", output(unfavorite))
+    const after = await order()
+    expect(JSON.stringify(after) === JSON.stringify(before), "unfavorite did not restore the order", after.join(" "))
+  }],
+  ["download twice never overwrites, and both files match the Current Version", async () => {
+    const downloads = []
+    for (let n = 0; n < 2; n++) {
+      const result = await postplan(["download", state.draft.url, "--json"])
+      expect(result.code === 0, "download did not exit 0", output(result))
+      downloads.push(JSON.parse(result.stdout))
+    }
+    const name = `${state.draft.draftId}-v${state.edited.versionNumber}`
+    expect(downloads[0].path === join(home, `${name}.html`), `first download is ${downloads[0].path}`)
+    expect(downloads[1].path === join(home, `${name}-2.html`), `second download is ${downloads[1].path}`)
+    for (const download of downloads) {
+      const { detail, same } = await sameBytes(state.draft.url, download.path)
+      expect(same, `${download.path} differs from what the Draft serves`, detail)
+      expect(readFileSync(download.path, "utf8") === readFileSync(state.edited.file, "utf8"), `${download.path} differs from the upload`)
+      expect(download.owned === true, "the owner's download is not owned", JSON.stringify(download))
+    }
+    state.download = downloads[0]
+  }],
+  ["an edited download uploads back to the same Draft as the next Version", async () => {
+    const { path, uploadCommand } = state.download
+    expect(uploadCommand.includes(`--draft ${state.draft.draftId}`), `uploadCommand is ${uploadCommand}`)
+    writeFileSync(path, readFileSync(path, "utf8").replace("An edited plan", "A downloaded and edited plan"))
+    const { receipt, result } = await uploadJson([path, "--draft", state.draft.draftId])
+    expect(result.code === 0 && receipt.ok === true, "upload of the download was not ok", output(result))
+    expect(receipt.draftId === state.draft.draftId, `draftId is ${receipt.draftId}`, output(result))
+    const next = state.edited.versionNumber + 1
+    expect(receipt.action === "updated" && receipt.versionNumber === next, `not Version ${next}`, output(result))
+    const { detail, same } = await sameBytes(state.draft.url, path)
+    expect(same, "the Draft does not serve the edited download", detail)
+  }],
+  ["a deleted Draft returns 404 and leaves the list", async () => {
+    const id = state.scripted.draftId
+    const deleted = await api("DELETE", `/api/drafts/${id}`)
+    expect(deleted.status === 200, `delete returned ${deleted.status}`, JSON.stringify(deleted.body))
+    const served = await fetch(state.scripted.url, { signal: AbortSignal.timeout(30_000) })
+    expect(served.status === 404, `the deleted Draft answered ${served.status}`)
+    const result = await postplan(["list", "--json"])
+    const ids = JSON.parse(result.stdout).map((draft) => draft.draftId)
+    expect(!ids.includes(id), `${id} is still listed`, ids.join(" "))
   }]
 ]
 
