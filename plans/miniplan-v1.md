@@ -166,18 +166,24 @@ The HTML Policy as a pure module and `POST /api/check` on top of it.
 
 ### Acceptance criteria
 
-- [ ] One passing unit test per accepted construct and per rejected construct, with code, line and column
-- [ ] `postplan check --json` reports the Account and limits
-- [ ] `postplan check e2e/fixtures/bad.html --json` exits non-zero and publishes nothing
-- [ ] A body over the limit is refused before parsing
-- [ ] Server Issues equal the CLI's offline validator's Issues for every fixture
+- [x] One passing unit test per accepted construct and per rejected construct, with code, line and column
+- [x] `postplan check --json` reports the Account and limits
+- [x] `postplan check e2e/fixtures/bad.html --json` exits non-zero and publishes nothing
+- [x] A body over the limit is refused before parsing
+- [x] Server Issues equal the CLI's offline validator's Issues for every fixture
 
 ### Tasks
 
-- [ ] 4.1 `src/policy/html-policy.ts`: port `.upstream/package/src/html-policy.js` on `parse5`. Pure function from Pages and capabilities to Issues, title, content hash and content signals.
-- [ ] 4.2 `test/html-policy.test.ts`: table-driven, one row per rule.
-- [ ] 4.3 `src/http/api.ts`: `check` endpoint; body parsed after auth with a limit from the caller's budget; capabilities with empty Flags.
-- [ ] 4.4 `e2e/fixtures/`: `plan.html`, `scripted.html`, `bad.html`. Add the `check` steps and the offline comparison to `e2e/run.mjs`.
+- [x] 4.1 `src/policy/html-policy.ts`: port `.upstream/package/src/html-policy.js` on `parse5`. Pure function from Pages and capabilities to Issues, title, content hash and content signals.
+- [x] 4.2 `test/html-policy.test.ts`: table-driven, one row per rule.
+- [x] 4.3 `src/http/api.ts`: `check` endpoint; body parsed after auth with a limit from the caller's budget; capabilities with empty Flags.
+- [x] 4.4 `e2e/fixtures/`: `plan.html`, `scripted.html`, `bad.html`. Add the `check` steps and the offline comparison to `e2e/run.mjs`.
+
+### Found while porting
+
+- Upstream 0.0.6 has no rule for `<base>`: only a `javascript:` URL in its `href` is refused. The CLI's offline validator accepts it, so miniplan does too, and a unit test records that.
+- "Over the limit" means over the read limit, `6 × maxBytes + 1 MiB` (25 MiB by default), as upstream's `uploadJson` has it. That body gets 413 before it is parsed. A 5 MiB page is read and answered 200 with a `too-large` Issue. Both were checked against upstream's own server.
+- `/api/check` answers 401 with upstream's Upload messages (`requireUploadAuth`), not the generic one.
 
 ---
 

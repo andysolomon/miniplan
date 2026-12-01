@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>miniplan e2e: a page the HTML Policy refuses</title>
+<meta http-equiv="refresh" content="5; url=https://example.com">
+<script src="https://cdn.example.com/tracker.js"></script>
+</head>
+<body>
+<form action="/subscribe">
+  <input name="email">
+  <button>Subscribe</button>
+</form>
+<iframe src="https://example.com/embed"></iframe>
+<p><a href="javascript:alert('hi')">Click me</a></p>
+<img src="screenshot.png" alt="Not hosted anywhere">
+</body>
+</html>

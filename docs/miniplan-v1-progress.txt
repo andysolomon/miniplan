@@ -27,11 +27,11 @@ On completion, move this file and the plan to docs/archive/.
     [x] 3.4 - me, create key, revoke key routes
     [x] 3.5 - Auth integration tests
     [x] 3.6 - e2e runner with temporary HOME, whoami step
-[ ] 4.0 - Phase 4 - Check (#5, W-000004)
-    [ ] 4.1 - HTML Policy port
-    [ ] 4.2 - Table-driven policy tests
-    [ ] 4.3 - Check route with body limit after auth
-    [ ] 4.4 - Fixtures, check steps and offline comparison in e2e
+[x] 4.0 - Phase 4 - Check (#5, W-000004)
+    [x] 4.1 - HTML Policy port
+    [x] 4.2 - Table-driven policy tests
+    [x] 4.3 - Check route with body limit after auth
+    [x] 4.4 - Fixtures, check steps and offline comparison in e2e
 [ ] 5.0 - Phase 5 - Upload and serve a single-page Draft (#6, W-000005)
     [ ] 5.1 - Public URL builder
     [ ] 5.2 - Upload transaction with the Draft row locked

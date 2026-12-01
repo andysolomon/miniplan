@@ -12,6 +12,8 @@
 // changes while it runs.
 //
 // The Bootstrap Key comes from the repo-root .env (scripts/gen-env.mjs).
+// Steps that look inside the database use kubectl against the kind cluster
+// named in scripts/app.env.
 import { execFile } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
@@ -21,7 +23,10 @@ import { parseEnv, promisify } from "node:util"
 
 const run = promisify(execFile)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const fixtures = resolve(root, "e2e/fixtures")
 const cli = "postplan@0.0.6"
+// Nothing listens here, so the CLI falls back to its bundled offline validator.
+const unreachableApiUrl = "http://127.0.0.1:9"
 
 const readEnv = (file) => parseEnv(readFileSync(resolve(root, file), "utf8"))
 const appEnv = readEnv("scripts/app.env")
@@ -113,6 +118,46 @@ const api = async (method, path, { apiKey = bootstrapKey, body } = {}) => {
   return { status: response.status, body: await response.json() }
 }
 
+/** A single value from the cluster's Postgres. */
+const psql = async (query) => {
+  const { stdout } = await run("kubectl", [
+    "--context",
+    appEnv.KUBE_CONTEXT,
+    "-n",
+    appEnv.NAMESPACE,
+    "exec",
+    "postgres-0",
+    "--",
+    "psql",
+    "-U",
+    "miniplan",
+    "-tAc",
+    query
+  ], { timeout: 30_000 })
+  return stdout.trim()
+}
+
+/** `postplan check --json`, parsed. */
+const checkJson = async (args, options) => {
+  const result = await postplan(["check", ...args, "--json"], options)
+  let report
+  try {
+    report = JSON.parse(result.stdout)
+  } catch {
+    throw new StepFailure(`check did not print JSON\n${output(result)}`)
+  }
+  return { result, report }
+}
+
+/** The parts of a Check report the online and offline validators both produce. */
+const markup = (report) => ({
+  totalBytes: report.totalBytes,
+  pages: report.pages,
+  issues: report.issues,
+  errors: report.errors,
+  warnings: report.warnings
+})
+
 class StepFailure extends Error {}
 
 const expect = (condition, message, detail) => {
@@ -151,6 +196,43 @@ const steps = [
     expect(revoked.status === 200, `revoke returned ${revoked.status}`, JSON.stringify(revoked.body))
     const result = await postplan(["whoami"], { apiKey: state.key.token })
     expect(result.code !== 0, "whoami accepted a revoked key", output(result))
+  }],
+  ["check --json reports the Account, limits and capabilities", async () => {
+    const { report, result } = await checkJson([])
+    expect(result.code === 0, "check did not exit 0", output(result))
+    expect(report.ok === true && report.offline === false, "check was not ok online", output(result))
+    expect(report.account?.id === "acct_bootstrap", "wrong Account", output(result))
+    expect(report.limits?.maxBytes === 4 * 1024 * 1024 && report.limits?.maxPages === 50, "wrong limits", output(result))
+    expect(report.capabilities?.customUrls === false, "custom URLs should be unavailable", output(result))
+  }],
+  ["check passes plan.html and scripted.html", async () => {
+    for (const name of ["plan.html", "scripted.html"]) {
+      const { report, result } = await checkJson([join(fixtures, name)])
+      expect(result.code === 0 && report.ok === true, `${name} did not pass`, output(result))
+    }
+  }],
+  ["check bad.html exits non-zero with every Issue and publishes nothing", async () => {
+    const draftsBefore = await psql("SELECT count(*) FROM drafts")
+    const { report, result } = await checkJson([join(fixtures, "bad.html")])
+    expect(result.code !== 0, "check passed bad.html", output(result))
+    expect(report.offline === false, "check did not reach the server", output(result))
+    const errors = (report.issues ?? []).filter((issue) => issue.level === "error")
+    expect(errors.length >= 2, `expected at least two errors, got ${errors.length}`, output(result))
+    const draftsAfter = await psql("SELECT count(*) FROM drafts")
+    expect(draftsAfter === draftsBefore, `drafts went from ${draftsBefore} to ${draftsAfter}`)
+    state.badSummary = `${errors.length} errors, drafts ${draftsBefore} -> ${draftsAfter}`
+  }],
+  ["the server's Issues equal the CLI's offline validator's for every fixture", async () => {
+    for (const name of readdirSync(fixtures).filter((file) => file.endsWith(".html")).sort()) {
+      const path = join(fixtures, name)
+      const online = await checkJson([path])
+      const offline = await checkJson([path, "--api-url", unreachableApiUrl])
+      expect(online.report.offline === false, `${name}: online check was offline`, output(online.result))
+      expect(offline.report.offline === true, `${name}: offline check reached a server`, output(offline.result))
+      const a = JSON.stringify(markup(online.report))
+      const b = JSON.stringify(markup(offline.report))
+      expect(a === b, `${name}: online and offline reports differ`, `online:  ${a}\noffline: ${b}`)
+    }
   }]
 ]
 

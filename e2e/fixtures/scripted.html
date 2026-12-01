@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>miniplan e2e: a scripted page</title>
+<script type="application/json" id="rows">[{"name": "alpha", "value": 3}, {"name": "beta", "value": 5}]</script>
+</head>
+<body>
+<h1>Scripted</h1>
+<p><button type="button" onclick="render()">Render the rows</button></p>
+<ul id="out"></ul>
+<img src="https://images.example.com/chart.png" alt="A chart">
+<script>
+  function render() {
+    const rows = JSON.parse(document.getElementById("rows").textContent)
+    document.getElementById("out").innerHTML = rows.map((row) => `<li>${row.name}: ${row.value}</li>`).join("")
+  }
+</script>
+</body>
+</html>
