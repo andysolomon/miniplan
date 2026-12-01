@@ -39,11 +39,11 @@ On completion, move this file and the plan to docs/archive/.
     [x] 5.4 - Serving route, headers and CSP
     [x] 5.5 - Upload and serving tests
     [x] 5.6 - Upload, byte comparison and re-upload steps in e2e
-[ ] 6.0 - Phase 6 - Multi-page Drafts (#7, W-000006)
-    [ ] 6.1 - Page-path rules and page limit
+[x] 6.0 - Phase 6 - Multi-page Drafts (#7, W-000006)
+    [x] 6.1 - Page-path rules and page limit (landed with Phase 4)
     [x] 6.2 - draft_pages writes (landed with Phase 5)
     [x] 6.3 - Page resolution in serving (landed with Phase 5)
-    [ ] 6.4 - Tests, report fixture and folder steps in e2e
+    [x] 6.4 - Tests, report fixture and folder steps in e2e
 [ ] 7.0 - Phase 7 - Manage Drafts (#8, W-000007)
     [ ] 7.1 - List, favorite, delete, disable domain functions
     [ ] 7.2 - Five routes
