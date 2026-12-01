@@ -2,7 +2,7 @@
 
 > Source PRD: [#1](https://github.com/andysolomon/miniplan/issues/1)
 > Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions: [docs/adr/](../docs/adr/).
-> Progress: [docs/miniplan-v1-progress.txt](../docs/miniplan-v1-progress.txt).
+> Progress: [docs/archive/miniplan-v1-progress.txt](../docs/archive/miniplan-v1-progress.txt).
 
 Nine phases, one per slice issue. Each phase is a tracer bullet: it cuts through infra, server, tests and the end-to-end suite, and can be demonstrated alone. No code is written until this plan is approved.
 

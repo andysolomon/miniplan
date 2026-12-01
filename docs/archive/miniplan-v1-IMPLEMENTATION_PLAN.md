@@ -1,6 +1,6 @@
 # miniplan v1: implementation plan
 
-Source PRD: [#1](https://github.com/andysolomon/miniplan/issues/1). Task-level detail: [plans/miniplan-v1.md](../plans/miniplan-v1.md). Progress: [miniplan-v1-progress.txt](miniplan-v1-progress.txt).
+Source PRD: [#1](https://github.com/andysolomon/miniplan/issues/1). Task-level detail: [plans/miniplan-v1.md](../../plans/miniplan-v1.md). Progress: [miniplan-v1-progress.txt](miniplan-v1-progress.txt).
 
 ## 1. Product goal and scope boundaries
 
