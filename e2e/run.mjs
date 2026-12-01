@@ -313,7 +313,8 @@ const steps = [
     expect(draftsAfter === draftsBefore, `drafts went from ${draftsBefore} to ${draftsAfter}`)
   }],
   ["upload report/ --new makes one Version whose Receipt lists every Page", async () => {
-    const { receipt, result } = await uploadJson([join(fixtures, "report"), "--new"])
+    // The trailing slash is how the issue's Verify line spells the folder.
+    const { receipt, result } = await uploadJson([`${join(fixtures, "report")}/`, "--new"])
     expect(result.code === 0 && receipt.ok === true, "folder upload was not ok", output(result))
     expect(receipt.action === "created" && receipt.versionNumber === 1, "folder upload is not a new Version 1", output(result))
     const paths = (receipt.pages ?? []).map((page) => page.path)

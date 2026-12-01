@@ -276,12 +276,24 @@ describe("HTML Policy: whole Uploads", () => {
   })
 
   it("refuses a Page path whose first segment is v, raw, api or healthz, in any case", () => {
-    for (const name of ["v", "raw", "api", "healthz"]) {
-      for (const path of [`${name}.html`, `${name}/index.html`, `${name.toUpperCase()}.html`]) {
-        const root = path.split("/")[0]!.replace(/\.html$/, "")
-        const result = validateUpload([{ path: "index.html", html: page({}) }, { path, html: page({}) }])
-        assert.deepStrictEqual(result.errors, [`Page path "${path}" uses the reserved name "${root}".`], path)
-      }
+    for (
+      const [path, root] of [
+        ["v.html", "v"],
+        ["v/index.html", "v"],
+        ["V.html", "V"],
+        ["raw.html", "raw"],
+        ["raw/index.html", "raw"],
+        ["RAW.html", "RAW"],
+        ["api.html", "api"],
+        ["api/index.html", "api"],
+        ["Api.html", "Api"],
+        ["healthz.html", "healthz"],
+        ["healthz/index.html", "healthz"],
+        ["HEALTHZ.html", "HEALTHZ"]
+      ]
+    ) {
+      const result = validateUpload([{ path: "index.html", html: page({}) }, { path: path!, html: page({}) }])
+      assert.deepStrictEqual(result.errors, [`Page path "${path}" uses the reserved name "${root}".`], path)
     }
   })
 
