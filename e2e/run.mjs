@@ -85,8 +85,11 @@ const npmCache = process.env.npm_config_cache ?? join(homedir(), ".npm")
 // exported must not reach the CLI.
 const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("POSTPLAN_")))
 
-/** Runs the CLI. Resolves with its exit code and output; never throws on a non-zero exit. */
-const postplan = async (args, { apiKey = bootstrapKey } = {}) => {
+/**
+ * Runs the CLI. Resolves with its exit code and output; never throws on a
+ * non-zero exit. `closeStdin` ends its input at once, as a closed terminal would.
+ */
+const postplan = async (args, { apiKey = bootstrapKey, closeStdin = false } = {}) => {
   const env = {
     ...baseEnv,
     HOME: home,
@@ -97,7 +100,9 @@ const postplan = async (args, { apiKey = bootstrapKey } = {}) => {
     POSTPLAN_API_KEY: apiKey
   }
   try {
-    const { stdout, stderr } = await run("npx", ["-y", cli, ...args], { env, cwd: home, timeout: 120_000 })
+    const pending = run("npx", ["-y", cli, ...args], { env, cwd: home, timeout: 120_000 })
+    if (closeStdin) pending.child.stdin.end()
+    const { stdout, stderr } = await pending
     return { code: 0, stdout, stderr }
   } catch (error) {
     if (typeof error.code !== "number") throw error
@@ -135,6 +140,23 @@ const psql = async (query) => {
     query
   ], { timeout: 30_000 })
   return stdout.trim()
+}
+
+/** kubectl against the cluster's namespace; resolves with stdout. */
+const kubectl = async (...args) => {
+  const { stdout } = await run("kubectl", ["--context", appEnv.KUBE_CONTEXT, "-n", appEnv.NAMESPACE, ...args], {
+    timeout: 240_000
+  })
+  return stdout.trim()
+}
+
+/** Polls `check` once a second until it returns true, or fails after `seconds`. */
+const waitFor = async (what, seconds, check) => {
+  for (let n = 0; n < seconds; n++) {
+    if (await check().catch(() => false)) return
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+  throw new StepFailure(`timed out after ${seconds}s waiting for ${what}`)
 }
 
 /** `postplan check --json`, parsed. */
@@ -218,6 +240,21 @@ const steps = [
     expect(revoked.status === 200, `revoke returned ${revoked.status}`, JSON.stringify(revoked.body))
     const result = await postplan(["whoami"], { apiKey: state.key.token })
     expect(result.code !== 0, "whoami accepted a revoked key", output(result))
+  }],
+  ["auth login points at /cli/auth, which answers 503 because web sign-in is unavailable", async () => {
+    // The CLI only prints the URL and waits for a pasted key; it never calls
+    // /cli/auth itself. With no key entered it must exit cleanly, and the page
+    // it names must say why there is no key to get there.
+    const result = await postplan(["auth", "login"], { closeStdin: true })
+    const url = `${apiUrl}/cli/auth`
+    expect(result.stdout.includes(url), `login did not print ${url}`, output(result))
+    expect(result.code === 1, "login did not exit 1", output(result))
+    expect(result.stderr.trim() === "No key entered. Nothing saved.", "login did not fail cleanly", output(result))
+    expect(!readdirSync(home).includes(".postplan"), "login saved credentials in the temporary HOME")
+    const page = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+    const text = await page.text()
+    expect(page.status === 503, `${url} answered ${page.status}`)
+    expect(text.includes("Web sign-in is not configured on this deployment"), `${url} does not say sign-in is unavailable`)
   }],
   ["check --json reports the Account, limits and capabilities", async () => {
     const { report, result } = await checkJson([])
@@ -311,6 +348,19 @@ const steps = [
     const { receipt, result } = await uploadJson([join(fixtures, "bad.html"), "--new"])
     expect(result.code !== 0, "upload accepted bad.html", output(result))
     expect(receipt.status === 422 && receipt.issues?.length > 0, "expected 422 with Issues", output(result))
+    const draftsAfter = await psql("SELECT count(*) FROM drafts")
+    expect(draftsAfter === draftsBefore, `drafts went from ${draftsBefore} to ${draftsAfter}`)
+  }],
+  ["upload --slug is refused with upstream's custom URL message and stores nothing", async () => {
+    const draftsBefore = await psql("SELECT count(*) FROM drafts")
+    const { receipt, result } = await uploadJson([join(fixtures, "plan.html"), "--slug", "demo"])
+    expect(result.code !== 0, "upload accepted --slug", output(result))
+    expect(receipt.status === 403, `expected 403, got ${receipt.status}`, output(result))
+    expect(
+      receipt.error === "Custom URLs are not enabled for this account. Upload without --slug.",
+      "wrong message",
+      output(result)
+    )
     const draftsAfter = await psql("SELECT count(*) FROM drafts")
     expect(draftsAfter === draftsBefore, `drafts went from ${draftsBefore} to ${draftsAfter}`)
   }],
@@ -414,6 +464,36 @@ const steps = [
     expect(result.code === 0, "list --json did not exit 0", output(result))
     const ids = JSON.parse(result.stdout).map((draft) => draft.draftId)
     expect(!ids.includes(id), `${id} is still listed`, ids.join(" "))
+  }],
+  ["Drafts are byte-identical after the server, postgres-0 and garage-0 pods are deleted", async () => {
+    const report = join(fixtures, "report")
+    const served = [
+      [state.draft.url, state.download.path],
+      [`${state.draft.url}/v/1/raw`, join(fixtures, "plan.html")],
+      [`${state.report.url}/`, join(report, "index.html")],
+      [`${state.report.url}/docs/`, join(report, "docs/index.html")]
+    ]
+    const compare = async (when) => {
+      for (const [url, file] of served) {
+        const { detail, same } = await sameBytes(url, file)
+        expect(same, `${when}: curl ${url} | cmp - ${file} failed`, detail)
+      }
+    }
+    await compare("before")
+
+    const server = `app.kubernetes.io/name=${appEnv.APP_NAME}`
+    const uids = async () => (await kubectl("get", "pods", "-o", "jsonpath={.items[*].metadata.uid}")).split(" ")
+    const before = new Set(await uids())
+    const serverPod = await kubectl("get", "pod", "-l", server, "-o", "jsonpath={.items[0].metadata.name}")
+    await kubectl("delete", "pod", serverPod, "postgres-0", "garage-0", "--wait=true")
+
+    await kubectl("wait", "--for=condition=Ready", "pod/postgres-0", "pod/garage-0", "--timeout=180s")
+    await kubectl("wait", "--for=condition=Ready", "pod", "-l", server, "--timeout=180s")
+    await waitFor("/readyz", 120, async () => (await fetch(`${apiUrl}/readyz`)).status === 200)
+    const after = await uids()
+    expect(after.length >= 3 && after.every((uid) => !before.has(uid)), "a pod survived the deletion", after.join(" "))
+
+    await compare("after")
   }]
 ]
 

@@ -50,10 +50,10 @@ On completion, move this file and the plan to docs/archive/.
     [x] 7.3 - Deleted and Disabled Drafts in serving (landed with Phase 5)
     [x] 7.4 - Two-Account tests and list, favorite, download steps in e2e
 [ ] 8.0 - Phase 8 - Exit gate (#9, W-000008)
-    [ ] 8.1 - 503 web routes and home page
-    [ ] 8.2 - Slug refusal
-    [ ] 8.3 - Deferred-feature and persistence steps in e2e
-    [ ] 8.4 - README
+    [x] 8.1 - 503 web routes and home page
+    [x] 8.2 - Slug refusal (landed with Phase 5)
+    [x] 8.3 - Deferred-feature and persistence steps in e2e
+    [x] 8.4 - README
     [ ] 8.5 - Gate run from a fresh clone
 [x] 9.0 - Phase 9 - Register miniplan elsewhere (#10, W-000009, HITL)
     [x] 9.1 - platform catalog row and pull request

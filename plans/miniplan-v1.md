@@ -306,10 +306,10 @@ The full end-to-end suite, the persistence check, clean failures for deferred fe
 
 ### Tasks
 
-- [ ] 8.1 `src/http/web-disabled.ts`: 503 for the web routes, and the home page at `/`.
-- [ ] 8.2 `src/http/api.ts`: refuse a Slug with upstream's `slugRequestProblem` status and message.
-- [ ] 8.3 `e2e/run.mjs`: the deferred-feature steps and the persistence step.
-- [ ] 8.4 `README.md`: prerequisites, commands, ports, CLI setup, deferred features, cloud counterparts.
+- [x] 8.1 `src/http/web.ts`: 503 for the web routes, and the home page at `/`.
+- [x] 8.2 `src/http/api.ts`: refuse a Slug with upstream's `slugRequestProblem` status and message.
+- [x] 8.3 `e2e/run.mjs`: the deferred-feature steps and the persistence step.
+- [x] 8.4 `README.md`: prerequisites, commands, ports, CLI setup, deferred features, cloud counterparts.
 - [ ] 8.5 Run the gate from a fresh clone and record the output in the pull request.
 
 ---

@@ -1,0 +1,139 @@
+# miniplan
+
+A draft service that speaks the wire protocol of [Postplan](https://www.npmjs.com/package/postplan) `0.0.6`, written in TypeScript and Effect v4 and running in a local kind cluster. The unmodified Postplan CLI works against it: you can check a page, upload it and get back a URL that serves the exact bytes you uploaded.
+
+miniplan rehearses **bigplan**, the same service on cloud infrastructure. Each part of the cluster has a cloud counterpart (see the table at the end), and moving to the cloud should need configuration only.
+
+The terms (Draft, Version, Page, Account, API Key, Slug, Receipt) are defined in [GLOSSARY.md](GLOSSARY.md). The three decisions behind the odd parts are in [docs/adr/](docs/adr/).
+
+## Prerequisites
+
+- Docker, running
+- [kind](https://kind.sigs.k8s.io/) and `kubectl`
+- Node 24 or newer
+- pnpm 12.9.1. Without a global pnpm, `npx -y pnpm@12.9.1 <command>` works in place of `pnpm <command>`.
+
+Host ports 4210 and 5030 on 127.0.0.1 must be free. `pnpm infra:up` checks before it creates anything.
+
+## Start
+
+From a fresh clone:
+
+```sh
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm infra:up
+pnpm e2e
+```
+
+`pnpm infra:up` fills a gitignored `.env` with random credentials, creates the kind cluster `miniplan` with Postgres, Garage and the server, and prints the address: `http://127.0.0.1:4210`. The first run builds the image and pulls Postgres and Garage, so it takes a few minutes.
+
+`pnpm test` runs the unit tests. The integration tests skip unless `TEST_DATABASE_URL` is set; to run them too:
+
+```sh
+export TEST_DATABASE_URL=$(./scripts/test-db.sh)   # a throwaway postgres:18.7 on a spare loopback port
+pnpm test
+./scripts/test-db.sh stop
+```
+
+## Daily commands
+
+| Command | What it does |
+| --- | --- |
+| `pnpm infra:up` | Create or update the cluster. Run it again after a code change to rebuild and roll out the server. |
+| `pnpm infra:plan` | Show what `infra:up` would change. |
+| `pnpm infra:down` | Delete the cluster and every Draft in it. |
+| `pnpm url` | Print the address. |
+| `pnpm smoke` | Check `/livez`, `/healthz` and `/readyz`. |
+| `pnpm e2e` | Drive the `postplan@0.0.6` CLI against the cluster (see below). |
+| `pnpm restart-check` | Stop Postgres for 40 seconds and delete the store pods: the server must go not ready without restarting, and a marker row and object must survive. |
+| `pnpm dev` | Run the server on :3000 with Node, outside the cluster. It needs `DATABASE_URL` and the `AWS_*` variables. |
+| `pnpm typecheck`, `pnpm test`, `pnpm build` | Check, test and build. |
+| `pnpm env:gen` | Add missing credentials to `.env`. It never changes a key that is already set. |
+| `pnpm upstream` | Fetch the `postplan@0.0.6` source into `.upstream/`. It is the spec: read it before porting a feature. |
+
+To look inside the cluster:
+
+```sh
+kubectl --context kind-miniplan -n miniplan get pods
+kubectl --context kind-miniplan -n miniplan logs deploy/miniplan
+kubectl --context kind-miniplan -n miniplan exec postgres-0 -- psql -U miniplan -c '\dt'
+kubectl --context kind-miniplan -n miniplan exec garage-0 -- /garage bucket list
+```
+
+## Ports
+
+| Port | What listens |
+| --- | --- |
+| 127.0.0.1:4210 | The server, through the kind node port |
+| 30210 | The node port inside the cluster |
+| localhost:5030 | The image registry the cluster pulls from |
+| 3000 | The server inside its pod, and `pnpm dev` |
+
+The ports are recorded in the kind-app-template's `PORTS.md`, so no other kind app takes them.
+
+## Point the Postplan CLI at miniplan
+
+The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call instead of running `postplan auth set`: that command writes `~/.postplan` and would replace the credentials you use for the real Postplan.
+
+The Bootstrap Key is in `.env`. Use it to mint a key of your own:
+
+```sh
+BOOTSTRAP=$(sed -n 's/^POSTPLAN_BOOTSTRAP_API_KEY=//p' .env)
+curl -s -X POST http://127.0.0.1:4210/api/api-keys \
+  -H "Authorization: Bearer $BOOTSTRAP" -H 'Content-Type: application/json' \
+  -d '{"name":"my laptop"}'
+```
+
+The response has the new key in `token`. It is shown once. Then:
+
+```sh
+export POSTPLAN_API_URL=http://127.0.0.1:4210 POSTPLAN_API_KEY=<token>
+npx -y postplan@0.0.6 whoami
+npx -y postplan@0.0.6 check e2e/fixtures/plan.html
+npx -y postplan@0.0.6 upload e2e/fixtures/plan.html
+npx -y postplan@0.0.6 list
+```
+
+The Receipt's URL looks like `http://127.0.0.1:4210/d/<draft-id>` and only opens on this machine. To revoke a key, `POST /api/api-keys/<id>/revoke` with any key of the same Account.
+
+`pnpm e2e` does all of this and more with the real CLI, with `HOME` set to a temporary folder, and fails if `~/.postplan` changes while it runs. It prints one `pass` line per step.
+
+## Deferred to bigplan
+
+These fail the way upstream fails when the feature is switched off, so the CLI reports them cleanly:
+
+- **Web sign-in, the dashboard and `postplan auth login`.** `/auth/sign-in`, `/auth/callback`, `/dashboard` and `/cli/auth` answer 503 with "Web sign-in is not configured on this deployment", as upstream does without `POSTPLAN_SESSION_SECRET`. `auth login` prints the `/cli/auth` URL, and with no key pasted it exits with "No key entered. Nothing saved."
+- **Slugs and wildcard draft subdomains.** `upload --slug` is refused with 403 and "Custom URLs are not enabled for this account. Upload without --slug." Drafts are served by path, at `/d/<draft-id>`.
+- **Flags and rate limits.** Accounts report the Flags in their row, which is none unless you set them in Postgres. Nothing is rate limited.
+- **Public exposure.** The server listens on loopback only. `infra/app.config.ts` has a `publish` knob for a Cloudflare tunnel; it stays `"none"`.
+- **Secrets from Infisical.** Credentials live in the gitignored `.env` and reach pods through Kubernetes Secrets.
+
+## Cloud counterparts
+
+| miniplan | bigplan |
+| --- | --- |
+| kind cluster `miniplan`, described in Alchemy | managed Kubernetes, the same Alchemy stack with a hosted cluster in place of `Kubernetes.LocalCluster` |
+| Postgres StatefulSet | managed Postgres |
+| Garage StatefulSet | an S3 or R2 bucket |
+| Secret copied from `.env` | External Secrets from Infisical |
+| loopback node port, path URLs | an ingress or tunnel, and a wildcard draft domain |
+| registry on `localhost:5030` | a hosted container registry |
+
+The server reads upstream's variable names (`DATABASE_URL`, `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`, `AWS_DEFAULT_REGION`, `POSTPLAN_BOOTSTRAP_API_KEY`, `POSTPLAN_PUBLIC_BASE_URL`) and reaches storage only through one Effect service, so each swap is a change of values.
+
+## Layout
+
+```
+apps/server   Effect v4 HTTP server: db/ (client, migrations), storage/ (DraftStorage), policy/ (HTML Policy), http/
+infra         Alchemy stack: cluster, namespace, secrets, postgres, garage, workload, exposure. Knobs in app.config.ts.
+e2e           the CLI suite and its fixtures
+scripts       preflight, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper
+docs          ADRs, the milestone plan and the progress checklist
+plans         the task-level plan
+```
+
+## License
+
+miniplan ports behaviour from the MIT-licensed `postplan@0.0.6`. See [NOTICE.md](NOTICE.md).

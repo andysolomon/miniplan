@@ -4,6 +4,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http"
 import { ApiRoutes } from "./api.ts"
 import { HealthRoutes } from "./health.ts"
 import { ServeRoutes } from "./serve.ts"
+import { WebRoutes } from "./web.ts"
 
 /**
  * Upstream's `noStoreHeaders`, on every response: nothing is cached, and
@@ -23,4 +24,4 @@ const NoStoreHeaders = HttpRouter.middleware(
  * Every route the server answers. The Draft routes are a wildcard, and the
  * router prefers every static route over it.
  */
-export const AppRoutes = Layer.mergeAll(HealthRoutes, ApiRoutes, ServeRoutes, NoStoreHeaders)
+export const AppRoutes = Layer.mergeAll(HealthRoutes, ApiRoutes, WebRoutes, ServeRoutes, NoStoreHeaders)
