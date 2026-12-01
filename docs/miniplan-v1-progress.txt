@@ -3,14 +3,14 @@ Generated: 2026-11-30
 On completion, move this file and the plan to docs/archive/.
 
 [ ] 1.0 - Phase 1 - Walking skeleton (#2, W-000001)
-    [ ] 1.1 - Workspace files and scripts
-    [ ] 1.2 - Effect v4 server with /livez, /healthz and /readyz
-    [ ] 1.3 - Health tests
-    [ ] 1.4 - Dockerfile
-    [ ] 1.5 - Alchemy kind stack on 4210 / 30210 / 5030, port-in-use check
-    [ ] 1.6 - fetch-upstream script and NOTICE.md
-    [ ] 1.7 - CI workflow with a Postgres service container
-    [ ] 1.8 - AGENTS.md
+    [x] 1.1 - Workspace files and scripts
+    [x] 1.2 - Effect v4 server with /livez, /healthz and /readyz
+    [x] 1.3 - Health tests
+    [x] 1.4 - Dockerfile
+    [x] 1.5 - Alchemy kind stack on 4210 / 30210 / 5030, port-in-use check
+    [x] 1.6 - fetch-upstream script and NOTICE.md
+    [x] 1.7 - CI workflow with a Postgres service container
+    [x] 1.8 - AGENTS.md
 [ ] 2.0 - Phase 2 - Postgres and Garage, with persistence (#3, W-000002)
     [ ] 2.1 - gen-env script
     [ ] 2.2 - Postgres StatefulSet

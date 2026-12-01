@@ -1,0 +1,54 @@
+# miniplan
+
+A Postplan-compatible draft service in TypeScript and Effect v4, running in a local kind cluster. It rehearses bigplan, the same service on cloud infrastructure.
+
+Read first: `GLOSSARY.md` (use these terms exactly), `docs/adr/` (three decisions that explain the odd parts), `plans/miniplan-v1.md` (phases, tasks, file paths) and `docs/miniplan-v1-progress.txt` (tick steps as they land).
+
+## Rules
+
+- **Upstream is the spec.** miniplan speaks the wire protocol of `postplan@0.0.6`. Run `pnpm upstream` and read `.upstream/package/src/` before porting a feature. Where the plan and upstream disagree, upstream wins for anything the CLI can observe.
+- **Never touch the real Postplan credentials.** The Postplan CLI writes to `~/.postplan`. Every CLI call in a test or script sets `HOME` to a temporary folder and passes `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`.
+- **Check Effect APIs against the installed package.** Effect v4 is new. Read `node_modules/effect/ai-docs/src/` (worked examples) and the `.d.ts` files before using an API. Do not rely on memory of Effect v3.
+- **Pins are exact.** `effect` and the `@effect/*` packages stay at `4.1.7`, Alchemy at `2.0.0-beta.87`. Upgrades are their own change.
+- **Relative imports end in `.ts`.** Node runs the source directly in development; the build rewrites the extensions.
+- **Infra is Alchemy only.** No kind config file, no Helm, no YAML manifests. Add Kubernetes objects as `Kubernetes.Manifest` in `infra/`.
+- **The status page is the shared picture.** https://61xmf7ey4te0.postplan.dev is linked from every issue and shows what is built, the waves of stories that can run side by side, the schedule and the process before and after. It rebuilds from GitHub when a pull request merges (`scripts/status-page/`, `.github/workflows/status-page.yml`). For it to see a story, make the story a sub-issue of the PRD (#1), record its blockers as GitHub "blocked by" links, give it a `size:` label, and write `Closes #<issue>` in its pull request.
+- **Waves are computed.** Wave 1 is every story whose blockers are all built. A story needs only its own blockers, not the whole wave before it. Start the story on the longest chain first.
+- **Stage files by name.** `main` gained its `.gitignore` with slice 1; on a branch cut before that, `git add -A` sweeps in `node_modules`. Check `git status` before committing.
+- **One slice, one branch, one pull request.** Branch `feat/W-00000N-<slug>`, body `Closes #<issue>`. Every acceptance criterion in the issue has a `Verify:` line; run it and say what happened.
+
+## Commands
+
+pnpm 12.9.1 and Node 24 or newer. Without a global pnpm, `npx -y pnpm@12.9.1 <command>` works.
+
+```sh
+pnpm install
+pnpm dev          # server on :3000, TypeScript run by Node
+pnpm typecheck
+pnpm test
+pnpm build
+
+pnpm infra:plan   # what would change
+pnpm infra:up     # create or update the kind cluster "miniplan"
+pnpm infra:down   # delete the cluster and every Draft in it
+pnpm url          # print the address
+pnpm smoke        # /livez, /healthz, /readyz
+pnpm upstream     # fetch postplan@0.0.6 into .upstream/
+```
+
+After `infra:up` the server is at http://127.0.0.1:4210 (node port 30210, registry 5030).
+
+```sh
+kubectl --context kind-miniplan -n miniplan get pods
+kubectl --context kind-miniplan -n miniplan logs deploy/miniplan -f
+```
+
+## Layout
+
+```
+apps/server   Effect v4 HTTP server
+infra         Alchemy stack: cluster, secrets, workload, exposure. Knobs in app.config.ts.
+scripts       preflight, smoke, public-url, fetch-upstream, Docker wrapper
+docs          ADRs, the milestone plan and the progress checklist
+plans         the task-level plan
+```
