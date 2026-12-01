@@ -133,7 +133,7 @@ apps/server   Effect v4 HTTP server: db/ (client, migrations), storage/ (DraftSt
 infra         Alchemy stack: cluster, namespace, secrets, postgres, garage, workload, exposure. Knobs in app.config.ts.
 e2e           the CLI suite and its fixtures
 scripts       preflight, wait-ready, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper
-docs          ADRs, the milestone plan and the progress checklist
+docs          ADRs, and the archived v1 milestone plan and progress checklist
 plans         the task-level plan
 ```
 
