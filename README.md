@@ -73,6 +73,18 @@ kubectl --context kind-miniplan -n miniplan exec garage-0 -- /garage bucket list
 
 The ports are recorded in the kind-app-template's `PORTS.md`, so no other kind app takes them.
 
+### Open Drafts from your other devices
+
+To open Drafts on a phone or another machine on your tailnet, proxy the port with Tailscale and tell miniplan the address, so Receipts name it:
+
+```sh
+tailscale serve --bg --https=8477 http://127.0.0.1:4210
+echo 'POSTPLAN_PUBLIC_BASE_URL=https://<machine>.<tailnet>.ts.net:8477' >> .env
+pnpm infra:up
+```
+
+The address is reachable from your tailnet only. `tailscale serve --https=8477 off` stops it.
+
 ## Point the Postplan CLI at miniplan
 
 The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.
@@ -110,7 +122,7 @@ These fail the way upstream fails when the feature is switched off, so the CLI r
 - **Web sign-in, the dashboard and `postplan auth login`.** `/auth/sign-in`, `/auth/callback`, `/dashboard` and `/cli/auth` answer 503 with "Web sign-in is not configured on this deployment", as upstream does without `POSTPLAN_SESSION_SECRET`. `auth login` prints the `/cli/auth` URL, and with no key pasted it exits with "No key entered. Nothing saved."
 - **Slugs and wildcard draft subdomains.** `upload --slug` is refused with 403 and "Custom URLs are not enabled for this account. Upload without --slug." Drafts are served by path, at `/d/<draft-id>`.
 - **Flags and rate limits.** Accounts report the Flags in their row, which is none unless you set them in Postgres. Nothing is rate limited.
-- **Public exposure.** The server listens on loopback only. `infra/app.config.ts` has a `publish` knob for a Cloudflare tunnel; it stays `"none"`.
+- **Public exposure.** The server listens on loopback only; `tailscale serve` (above) reaches it from your own tailnet. `infra/app.config.ts` has a `publish` knob for a Cloudflare tunnel; it stays `"none"`.
 - **Secrets from Infisical.** Credentials live in the gitignored `.env` and reach pods through Kubernetes Secrets.
 
 ## Cloud counterparts
