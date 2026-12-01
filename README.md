@@ -27,7 +27,7 @@ pnpm infra:up
 pnpm e2e
 ```
 
-`pnpm infra:up` fills a gitignored `.env` with random credentials, creates the kind cluster `miniplan` with Postgres, Garage and the server, and prints the address: `http://127.0.0.1:4210`. The first run builds the image and pulls Postgres and Garage, so it takes a few minutes.
+`pnpm infra:up` fills a gitignored `.env` with random credentials, creates the kind cluster `miniplan` with Postgres, Garage and the server, waits until `/readyz` answers 200, and prints the address: `http://127.0.0.1:4210`. The first run builds the image and pulls Postgres and Garage, so it can take a few minutes.
 
 `pnpm test` runs the unit tests. The integration tests skip unless `TEST_DATABASE_URL` is set; to run them too:
 
@@ -98,6 +98,8 @@ npx -y postplan@0.0.6 list
 
 The Receipt's URL looks like `http://127.0.0.1:4210/d/<draft-id>` and only opens on this machine. To revoke a key, `POST /api/api-keys/<id>/revoke` with any key of the same Account.
 
+`upload` records which Draft a path was published to, in one small file per API URL and path under `~/.postplan/drafts/`. It does not change your credentials. To leave `~/.postplan` alone entirely, run the CLI with `HOME=$(mktemp -d)`.
+
 `pnpm e2e` does all of this and more with the real CLI, with `HOME` set to a temporary folder, and fails if `~/.postplan` changes while it runs. It prints one `pass` line per step.
 
 ## Deferred to bigplan
@@ -129,7 +131,7 @@ The server reads upstream's variable names (`DATABASE_URL`, `AWS_ENDPOINT_URL`, 
 apps/server   Effect v4 HTTP server: db/ (client, migrations), storage/ (DraftStorage), policy/ (HTML Policy), http/
 infra         Alchemy stack: cluster, namespace, secrets, postgres, garage, workload, exposure. Knobs in app.config.ts.
 e2e           the CLI suite and its fixtures
-scripts       preflight, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper
+scripts       preflight, wait-ready, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper
 docs          ADRs, the milestone plan and the progress checklist
 plans         the task-level plan
 ```
