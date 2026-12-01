@@ -132,6 +132,12 @@ function rollout(config: AppConfig): Record<string, unknown> {
   return { type: 'RollingUpdate', rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
 }
 
+function publicBaseUrl(config: AppConfig): string | undefined {
+  const configured = process.env.POSTPLAN_PUBLIC_BASE_URL?.trim()
+  if (configured) return configured
+  return config.publish === 'none' ? `http://127.0.0.1:${config.hostPort}` : undefined
+}
+
 function containerEnv(config: AppConfig, garage: Garage): Array<{ name: string; value: string }> {
   const values = new Map<string, string>([
     ['HOST', '0.0.0.0'],
@@ -139,11 +145,13 @@ function containerEnv(config: AppConfig, garage: Garage): Array<{ name: string; 
     ['AWS_ENDPOINT_URL', garage.endpoint],
     ['AWS_S3_BUCKET_NAME', garage.bucket],
     ['AWS_DEFAULT_REGION', garage.region],
-    // Receipts name the loopback address the cluster is published on. Behind
-    // a tunnel the server falls back to the request's Host, as upstream does.
-    ...(config.publish === 'none'
-      ? [['POSTPLAN_PUBLIC_BASE_URL', `http://127.0.0.1:${config.hostPort}`] as const]
-      : []),
+    // Receipts name the address Drafts are opened at. POSTPLAN_PUBLIC_BASE_URL
+    // in .env wins, for a cluster reached through `tailscale serve` or another
+    // proxy. Otherwise the loopback address the cluster is published on.
+    // Behind a tunnel the server falls back to the request's Host, as upstream does.
+    ...(publicBaseUrl(config) === undefined
+      ? []
+      : [['POSTPLAN_PUBLIC_BASE_URL', publicBaseUrl(config)!] as const]),
     ...Object.entries(config.env),
   ])
   return [...values].map(([name, value]) => ({ name, value }))
