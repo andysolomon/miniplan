@@ -31,3 +31,16 @@ export const storageOptions = Config.all({
  * it the server runs, and no key can authenticate until one is inserted.
  */
 export const bootstrapApiKey = Config.Redacted("POSTPLAN_BOOTSTRAP_API_KEY").pipe(Config.option)
+
+/**
+ * The HTML budget per Upload, all Pages combined, and the Page limit. Names
+ * and defaults match upstream's `config.js`. An Account with the
+ * `large-uploads` Flag gets `largeBytes`.
+ */
+export const uploadLimits = Config.all({
+  accountBytes: Config.Int("MAX_ACCOUNT_HTML_BYTES").pipe(Config.withDefault(4 * 1024 * 1024)),
+  largeBytes: Config.Int("MAX_LARGE_HTML_BYTES").pipe(Config.withDefault(16 * 1024 * 1024)),
+  maxPages: Config.Int("MAX_PAGES_PER_UPLOAD").pipe(Config.withDefault(50))
+})
+
+export type UploadLimits = Config.Success<typeof uploadLimits>
