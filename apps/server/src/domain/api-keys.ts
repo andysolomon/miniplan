@@ -37,6 +37,12 @@ export const ensureBootstrapApiKey = Effect.fn("ensureBootstrapApiKey")(function
   }))
 })
 
+export const accountName = Effect.fn("accountName")(function*(accountId: string) {
+  const sql = yield* SqlClient.SqlClient
+  const [row] = yield* sql<{ readonly name: string }>`SELECT name FROM accounts WHERE id = ${accountId}`
+  return row?.name ?? ""
+})
+
 export const findApiKeyByToken = Effect.fn("findApiKeyByToken")(function*(token: string) {
   const sql = yield* SqlClient.SqlClient
   const [row] = yield* sql<{

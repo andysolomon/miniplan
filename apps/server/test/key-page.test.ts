@@ -99,9 +99,9 @@ describe.skipIf(!hasTestDatabase)("the key page, switched on", () => {
         assert.strictEqual(after, before)
       }))
 
-    it.effect("the rest of the web routes still answer 503", () =>
+    it.effect("sign-in still answers 503", () =>
       Effect.gen(function*() {
-        for (const path of ["/dashboard", "/auth/sign-in"]) {
+        for (const path of ["/auth/sign-in", "/auth/callback"]) {
           assert.strictEqual((yield* send("GET", path)).status, 503, path)
         }
       }))

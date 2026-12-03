@@ -25,9 +25,10 @@ describe.skipIf(!hasTestDatabase)("web routes and the home page", () => {
         assert.match(headers["content-type"] ?? "", /^text\/html/)
         assert.include(text, "<h1>miniplan</h1>")
         assert.include(text, "href=\"https://github.com/andysolomon/miniplan#readme\"")
-        assert.match(text, /<pre>POSTPLAN_API_URL=http:\/\/[^ <]+:\d+ POSTPLAN_API_KEY=&lt;key&gt; npx postplan@0\.0\.6 upload \.\/plan\.html<\/pre>/)
+        assert.include(text, "<pre>miniplan upload ./plan.html</pre>")
         assert.match(text, /Public base URL: http:\/\/[^ <]+:\d+</)
         assert.notInclude(text, "href=\"/cli/auth\"")
+        assert.notInclude(text, "href=\"/dashboard\"")
         assert.strictEqual(headers["cache-control"], "no-store")
       }))
 
