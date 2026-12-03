@@ -47,8 +47,10 @@ const webPage = (title: string, body: string, header = "") =>
     .repo-link:hover { color: var(--fg); }
     .row { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; padding: 10px 8px; margin: 0 -8px; border-bottom: 1px solid var(--line); }
     .row:hover { background: var(--hover); }
-    .row-main { min-width: 0; overflow-wrap: anywhere; }
-    .row-title { color: var(--fg); font-weight: 600; }
+    .row-main { min-width: 0; max-width: min(480px, 100%); overflow-wrap: anywhere; }
+    .row-head { display: flex; align-items: baseline; }
+    .row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 600; }
+    .row-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 2px; line-height: 1.4; }
     .row-meta { white-space: nowrap; }
     .row-meta form { display: inline; }
     .row-meta a { color: var(--muted); }
@@ -56,7 +58,7 @@ const webPage = (title: string, body: string, header = "") =>
     .star { background: none; border: 0; padding: 0 6px 0 0; cursor: pointer; font-size: 14px; color: var(--muted); }
     .star:hover { color: var(--fg); }
     .star.on { color: var(--warn); }
-    .tag { font-size: 12px; margin-left: 8px; }
+    .tag { flex: none; font-size: 12px; margin-left: 8px; }
     .tag.warn { color: var(--warn); }
     table { width: 100%; border-collapse: collapse; margin-top: 18px; }
     th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -114,9 +116,11 @@ const draftRow = (draft: DashboardDraft): string => {
   return `
           <div class="row">
             <div class="row-main">
-              <a class="row-title" href="${escapeHtml(draft.publicUrl)}" ${newTab}>${escapeHtml(draft.title)}</a>
-              ${draft.disabled ? "<span class=\"tag warn\">disabled</span>" : ""}
-              ${draft.description ? `<div class="muted small">${escapeHtml(draft.description)}</div>` : ""}
+              <div class="row-head">
+                <a class="row-title" href="${escapeHtml(draft.publicUrl)}" title="${escapeHtml(draft.title)}" ${newTab}>${escapeHtml(draft.title)}</a>
+                ${draft.disabled ? "<span class=\"tag warn\">disabled</span>" : ""}
+              </div>
+              ${draft.description ? `<div class="row-description muted small">${escapeHtml(draft.description)}</div>` : ""}
             </div>
             <div class="row-meta muted small mono">
               <form method="post" action="${path}/${toggle.action}">

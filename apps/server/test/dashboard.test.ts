@@ -53,7 +53,8 @@ describe.skipIf(!hasTestDatabase)("the dashboard, switched on", () => {
         assert.match(text, new RegExp(`href="http://[^"]+/d/${id}" [^>]+>In a repo, again</a>`))
         assert.match(text, /v2 · 2 versions · \d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
         assert.include(text, "v1 · 1 version ·")
-        assert.include(text, "&lt;b&gt;bold&lt;/b&gt;")
+        assert.include(text, "<div class=\"row-description muted small\">&lt;b&gt;bold&lt;/b&gt;</div>")
+        assert.include(text, "title=\"In a repo, again\"")
         assert.notInclude(text, "<b>bold")
       }))
 
