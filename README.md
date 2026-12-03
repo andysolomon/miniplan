@@ -105,6 +105,10 @@ node packages/cli/dist/main.js list
 
 Without `--api-url` it talks to `http://127.0.0.1:4210`. Pass `--api-url https://<machine>.<tailnet>.ts.net:8477` once at login to use the tailnet address. Every command is in [packages/cli/README.md](packages/cli/README.md); it adds `delete` and `disable` to what the Postplan CLI has.
 
+## The dashboard
+
+http://127.0.0.1:4210/dashboard, "My drafts", lists the Bootstrap Account's Drafts by repository, with Favorites first. Open a Draft from its title, mark it as a Favorite with the star, and see its Versions under Details. It has no sign-in: the same `keyPage` switch and host rules as the key page apply, so anyone on your tailnet who can reach it can see every Draft's title and link, and change Favorites.
+
 ## Point the Postplan CLI at miniplan
 
 The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.
@@ -141,7 +145,7 @@ The Receipt's URL looks like `http://127.0.0.1:4210/d/<draft-id>` and only opens
 
 These fail the way upstream fails when the feature is switched off, so the CLI reports them cleanly:
 
-- **Web sign-in and the dashboard.** `/auth/sign-in`, `/auth/callback` and `/dashboard` answer 503 with "Web sign-in is not configured on this deployment", as upstream does without `POSTPLAN_SESSION_SECRET`. `/cli/auth` does too, unless `MINIPLAN_KEY_PAGE=open` switches on the key page, as the local cluster does.
+- **Web sign-in.** `/auth/sign-in` and `/auth/callback` answer 503 with "Web sign-in is not configured on this deployment", as upstream does without `POSTPLAN_SESSION_SECRET`. `/dashboard` and `/cli/auth` do too, unless `MINIPLAN_KEY_PAGE=open` switches on the owner pages, as the local cluster does.
 - **Slugs and wildcard draft subdomains.** `upload --slug` is refused with 403 and "Custom URLs are not enabled for this account. Upload without --slug." Drafts are served by path, at `/d/<draft-id>`.
 - **Flags and rate limits.** Accounts report the Flags in their row, which is none unless you set them in Postgres. Nothing is rate limited.
 - **Public exposure.** The server listens on loopback only; `tailscale serve` (above) reaches it from your own tailnet. `infra/app.config.ts` has a `publish` knob for a Cloudflare tunnel; it stays `"none"`.

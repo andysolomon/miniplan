@@ -119,6 +119,49 @@ export const listAccountDrafts = Effect.fn("listAccountDrafts")(function*(accoun
   }))
 })
 
+export interface ListedVersion {
+  readonly versionNumber: number
+  readonly createdAt: Date
+  readonly branch: string | null
+  readonly commitSha: string | null
+  readonly commitSubject: string | null
+  readonly dirty: boolean
+}
+
+export const accountDraftWithVersions = Effect.fn("accountDraftWithVersions")(
+  function*(accountId: string, draftId: string) {
+    const sql = yield* SqlClient.SqlClient
+    const [draft] = yield* sql<DraftRow & { readonly description: string | null }>`
+      SELECT * FROM drafts
+      WHERE id = ${draftId} AND account_id = ${accountId} AND deleted_at IS NULL
+      LIMIT 1
+    `
+    if (draft === undefined) return undefined
+    const rows = yield* sql<{
+      readonly version_number: number
+      readonly created_at: Date
+      readonly git_branch: string | null
+      readonly git_commit_sha: string | null
+      readonly git_commit_subject: string | null
+      readonly git_dirty: boolean | null
+    }>`
+      SELECT version_number, created_at, git_branch, git_commit_sha, git_commit_subject, git_dirty
+      FROM draft_versions
+      WHERE draft_id = ${draftId}
+      ORDER BY version_number DESC
+    `
+    const versions = rows.map((row): ListedVersion => ({
+      versionNumber: Number(row.version_number),
+      createdAt: row.created_at,
+      branch: row.git_branch,
+      commitSha: row.git_commit_sha,
+      commitSubject: row.git_commit_subject,
+      dirty: row.git_dirty === true
+    }))
+    return { draft, versions }
+  }
+)
+
 export const setDraftFavorite = Effect.fn("setDraftFavorite")(
   function*(accountId: string, ref: string, favorite: boolean) {
     const sql = yield* SqlClient.SqlClient

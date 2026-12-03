@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql"
 import { type DraftRow, findPublicDraftVersion, type PageRow, type VersionRow } from "../domain/drafts.ts"
 import { DraftStorage } from "../storage/DraftStorage.ts"
 
-const htmlType = "text/html; charset=utf-8"
+export const htmlType = "text/html; charset=utf-8"
 
 const notFoundPage = `<!doctype html>
 <html lang="en">
@@ -51,7 +51,7 @@ const notFoundPage = `<!doctype html>
     </body>
 </html>`
 
-const notFound = HttpServerResponse.text(notFoundPage, { status: 404, contentType: htmlType })
+export const notFound = HttpServerResponse.text(notFoundPage, { status: 404, contentType: htmlType })
 
 const internalError = HttpServerResponse.jsonUnsafe({ ok: false, error: "Internal server error." }, { status: 500 })
 

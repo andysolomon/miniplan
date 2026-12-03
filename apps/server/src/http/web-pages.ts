@@ -1,0 +1,316 @@
+import type { ListedApiKey } from "../domain/api-keys.ts"
+import type { ListedDraft, ListedVersion } from "../domain/drafts.ts"
+
+const escapeHtml = (value: string): string =>
+  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
+
+const formatDate = (value: Date | string): string => {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 16).replace("T", " ")
+}
+
+const webPage = (title: string, body: string, header = "") =>
+  `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(title)}</title>
+  <meta name="color-scheme" content="dark">
+  <style>
+    :root { color-scheme: dark; --bg: #000; --fg: #fff; --muted: #8b8b8b; --line: #1c1c1c; --hover: #0b0b0b; --accent: #8ab4ff; --warn: #f5b84a; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 15px; -webkit-font-smoothing: antialiased; }
+    main { max-width: 900px; margin: 36px auto 80px; padding: 0 20px; }
+    main.narrow { max-width: 560px; }
+    main.center { text-align: center; margin-top: 120px; }
+    h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 18px; }
+    h2 { font-size: 13px; font-weight: 600; margin: 32px -8px 4px; padding: 0 8px 8px; border-bottom: 1px solid var(--line); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    p { line-height: 1.6; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code { background: #111; border: 1px solid #262626; border-radius: 5px; padding: 1px 5px; font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+    ::selection { background: #2a3f66; }
+    .muted { color: var(--muted); }
+    .small { font-size: 13px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .button { display: inline-block; background: var(--fg); color: var(--bg); border: 0; border-radius: 6px; padding: 9px 16px; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .button:hover { background: #d4d4d4; text-decoration: none; }
+    .linklike { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; padding: 0; }
+    .linklike:hover { color: var(--fg); }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; max-width: 900px; margin: 0 auto; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+    .top nav { display: flex; align-items: center; gap: 18px; }
+    .top nav a { color: var(--muted); font-size: 14px; }
+    .top nav a:hover { color: var(--fg); text-decoration: none; }
+    .top nav a.active { color: var(--fg); font-weight: 600; }
+    .top nav .brand { color: var(--fg); font-weight: 700; letter-spacing: -0.01em; margin-right: 6px; }
+    .repo-link { font-family: ui-sans-serif, system-ui, sans-serif; font-weight: 400; margin-left: 8px; color: var(--muted); }
+    .repo-link:hover { color: var(--fg); }
+    .row { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; padding: 10px 8px; margin: 0 -8px; border-bottom: 1px solid var(--line); }
+    .row:hover { background: var(--hover); }
+    .row-main { min-width: 0; overflow-wrap: anywhere; }
+    .row-title { color: var(--fg); font-weight: 600; }
+    .row-meta { white-space: nowrap; }
+    .row-meta form { display: inline; }
+    .row-meta a { color: var(--muted); }
+    .row-meta a:hover { color: var(--fg); }
+    .star { background: none; border: 0; padding: 0 6px 0 0; cursor: pointer; font-size: 14px; color: var(--muted); }
+    .star:hover { color: var(--fg); }
+    .star.on { color: var(--warn); }
+    .tag { font-size: 12px; margin-left: 8px; }
+    .tag.warn { color: var(--warn); }
+    table { width: 100%; border-collapse: collapse; margin-top: 18px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
+    th { color: var(--muted); font-weight: 500; font-size: 12px; }
+    tr:hover td { background: var(--hover); }
+    .keybox { display: flex; gap: 10px; align-items: center; background: #0b0b0b; border: 1px solid #262626; border-radius: 8px; padding: 14px; margin: 14px 0; }
+    .keybox code { flex: 1; background: none; border: 0; font-size: 14px; }
+    @media (max-width: 640px) {
+      .row { flex-direction: column; gap: 6px; }
+      .row-meta { white-space: normal; }
+      .top .account { display: none; }
+      .table-scroll { overflow-x: auto; }
+    }
+  </style>
+</head>
+<body>${header}${body}</body>
+</html>`
+
+const webSignInUnavailable =
+  "Web sign-in is not configured on this deployment (POSTPLAN_SESSION_SECRET / POSTPLAN_PUBLIC_BASE_URL)."
+
+export const signInProblemPage = webPage(
+  "Sign-in problem — Postplan",
+  `
+      <main class="narrow center">
+        <h1>Sign-in problem</h1>
+        <p class="muted">${escapeHtml(webSignInUnavailable)}</p>
+        <p><a class="button" href="/auth/sign-in">Try again</a></p>
+      </main>
+    `
+)
+
+const pageHeader = (accountName: string, active: "dashboard" | "cli") => `
+    <header class="top">
+      <nav>
+        <a href="/dashboard" class="brand">miniplan</a>
+        <a href="/dashboard" class="${active === "dashboard" ? "active" : ""}">My drafts</a>
+        <a href="/cli/auth" class="${active === "cli" ? "active" : ""}">CLI setup</a>
+      </nav>
+      <span class="muted small account">${escapeHtml(accountName)}</span>
+    </header>
+  `
+
+const newTab = "target=\"_blank\" rel=\"noopener noreferrer\""
+
+export interface DashboardDraft extends ListedDraft {
+  readonly publicUrl: string
+}
+
+const draftRow = (draft: DashboardDraft): string => {
+  const toggle = draft.favorite
+    ? { action: "unfavorite", label: "Remove from favorites", star: "★", className: "star on" }
+    : { action: "favorite", label: "Add to favorites", star: "☆", className: "star" }
+  const path = `/dashboard/drafts/${escapeHtml(draft.draftId)}`
+  return `
+          <div class="row">
+            <div class="row-main">
+              <a class="row-title" href="${escapeHtml(draft.publicUrl)}" ${newTab}>${escapeHtml(draft.title)}</a>
+              ${draft.disabled ? "<span class=\"tag warn\">disabled</span>" : ""}
+              ${draft.description ? `<div class="muted small">${escapeHtml(draft.description)}</div>` : ""}
+            </div>
+            <div class="row-meta muted small mono">
+              <form method="post" action="${path}/${toggle.action}">
+                <button class="${toggle.className}" type="submit" title="${toggle.label}" aria-label="${toggle.label}">${toggle.star}</button>
+              </form>
+              <a href="${path}">Details</a> ·
+              v${draft.latestVersionNumber ?? "—"} · ${draft.versionCount} version${draft.versionCount === 1 ? "" : "s"} · ${
+    escapeHtml(formatDate(draft.updatedAt))
+  }
+            </div>
+          </div>`
+}
+
+interface RepoGroup {
+  readonly label: string
+  href: string | undefined
+  readonly drafts: Array<DashboardDraft>
+}
+
+const groupByRepo = (drafts: ReadonlyArray<DashboardDraft>): ReadonlyArray<RepoGroup> => {
+  const groups = new Map<string, RepoGroup>()
+  for (const draft of drafts) {
+    const repo = draft.repoOrg && draft.repoName ? `${draft.repoOrg}/${draft.repoName}` : ""
+    const group = groups.get(repo) ?? {
+      label: repo || "No repository",
+      href: repo ? `https://github.com/${repo}` : undefined,
+      drafts: []
+    }
+    groups.set(repo, group)
+    if (repo && draft.repoHost) group.href = `https://${draft.repoHost}/${repo}`
+    group.drafts.push(draft)
+  }
+  return [...groups.entries()].sort(([a], [b]) => Number(a === "") - Number(b === "")).map(([, group]) => group)
+}
+
+const draftSection = (heading: string, drafts: ReadonlyArray<DashboardDraft>) => `
+        <section>
+          <h2>${heading}</h2>${drafts.map(draftRow).join("")}
+        </section>`
+
+export const dashboardPage = (accountName: string, drafts: ReadonlyArray<DashboardDraft>) => {
+  const favorites = drafts.filter((draft) => draft.favorite)
+  const sections = [
+    ...(favorites.length ? [draftSection("Favorites", favorites)] : []),
+    ...groupByRepo(drafts.filter((draft) => !draft.favorite)).map((group) =>
+      draftSection(
+        escapeHtml(group.label) +
+          (group.href ? ` <a class="small repo-link" href="${escapeHtml(group.href)}" ${newTab}>GitHub ↗</a>` : ""),
+        group.drafts
+      )
+    )
+  ]
+  return webPage(
+    "My drafts — miniplan",
+    `
+      <main>
+        <h1>My drafts</h1>${
+      sections.join("") ||
+      `
+        <p class="muted">No drafts yet. Publish one with <code>miniplan upload plan.html</code> using a key from <a href="/cli/auth">CLI setup</a>.</p>`
+    }
+      </main>
+    `,
+    pageHeader(accountName, "dashboard")
+  )
+}
+
+export interface DraftDetail {
+  readonly title: string
+  readonly description: string | null
+  readonly publicUrl: string
+  readonly versionBaseUrl: string
+}
+
+export const draftDetailPage = (accountName: string, draft: DraftDetail, versions: ReadonlyArray<ListedVersion>) => {
+  const rows = versions.map((version) => `
+          <tr>
+            <td class="mono"><a href="${escapeHtml(draft.versionBaseUrl)}/v/${version.versionNumber}" ${newTab}>v${version.versionNumber}</a></td>
+            <td>${escapeHtml(version.commitSubject ?? "")}${version.dirty ? " <span class=\"tag warn\">dirty</span>" : ""}</td>
+            <td class="muted mono small">${escapeHtml(version.branch ?? "")} ${escapeHtml((version.commitSha ?? "").slice(0, 7))}</td>
+            <td class="muted mono small">${escapeHtml(formatDate(version.createdAt))}</td>
+          </tr>`).join("")
+  return webPage(
+    `${draft.title} — miniplan`,
+    `
+      <main>
+        <p class="small"><a href="/dashboard">← My drafts</a></p>
+        <h1>${escapeHtml(draft.title)}</h1>
+        ${draft.description ? `<p class="muted">${escapeHtml(draft.description)}</p>` : ""}
+        <p><a href="${escapeHtml(draft.publicUrl)}" ${newTab}>${escapeHtml(draft.publicUrl)}</a></p>
+        <div class="table-scroll">
+          <table>
+            <tr><th>Version</th><th>Commit</th><th>Ref</th><th>Published</th></tr>${rows}
+          </table>
+        </div>
+      </main>
+    `,
+    pageHeader(accountName, "dashboard")
+  )
+}
+
+const uploadCommand = (baseUrl: string, key: string) =>
+  `POSTPLAN_API_URL=${baseUrl} POSTPLAN_API_KEY=${key} npx postplan@0.0.6 upload ./plan.html`
+
+export const cliAuthPage = (accountName: string, baseUrl: string, keys: ReadonlyArray<ListedApiKey>) => {
+  const rows = keys.map((key) => `
+          <tr>
+            <td>${escapeHtml(key.name)}</td>
+            <td class="muted mono small">${escapeHtml(formatDate(key.created_at))}</td>
+            <td class="muted mono small">${key.last_used_at ? escapeHtml(formatDate(key.last_used_at)) : "never used"}</td>
+            <td>
+              <form method="post" action="/cli/auth/keys/${escapeHtml(key.id)}/revoke">
+                <button class="linklike" type="submit">Revoke</button>
+              </form>
+            </td>
+          </tr>`).join("")
+  return webPage(
+    "CLI setup — miniplan",
+    `
+      <main class="narrow">
+        <h1>Connect your CLI</h1>
+        <p class="muted">Generate a key, then pass it to the CLI: <code>${escapeHtml(uploadCommand(baseUrl, "<key>"))}</code></p>
+        <form method="post" action="/cli/auth/keys">
+          <button class="button" type="submit">Generate a new API key</button>
+        </form>
+        <p class="muted small">Each visit can mint a fresh key. Keys are shown once.</p>
+        ${
+      keys.length
+        ? `<h2>Active keys</h2>
+        <table>
+          <tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr>${rows}
+        </table>`
+        : ""
+    }
+      </main>
+    `,
+    pageHeader(accountName, "cli")
+  )
+}
+
+export const newKeyPage = (accountName: string, baseUrl: string, token: string, keyName: string) =>
+  webPage(
+    "Your new API key — miniplan",
+    `
+      <main class="narrow">
+        <h1>Your new API key</h1>
+        <p class="muted">Named <strong>${escapeHtml(keyName)}</strong>. Shown once: copy it now and paste it into your terminal.</p>
+        <div class="keybox">
+          <code id="key">${escapeHtml(token)}</code>
+          <button class="button" id="copy" type="button">Copy</button>
+        </div>
+        <p class="muted small">Terminal: <code>${escapeHtml(uploadCommand(baseUrl, token))}</code></p>
+        <p class="small"><a href="/cli/auth">Back to CLI setup</a></p>
+        <script>
+          document.getElementById("copy").addEventListener("click", async () => {
+            await navigator.clipboard.writeText(document.getElementById("key").textContent);
+            document.getElementById("copy").textContent = "Copied";
+          });
+        </script>
+      </main>
+    `,
+    pageHeader(accountName, "cli")
+  )
+
+export const homePage = (baseUrl: string, pagesOpen: boolean) =>
+  `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>miniplan</title>
+  <meta name="color-scheme" content="dark">
+  <style>
+    body { margin: 0; background: #000; color: #fff; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+    .home { max-width: 760px; margin: 64px auto; padding: 0 20px; }
+    h1 { margin: 0 0 12px; font-size: 40px; line-height: 1.1; letter-spacing: -0.02em; }
+    p { color: #a3a3a3; font-size: 17px; line-height: 1.6; }
+    a { color: #8ab4ff; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    pre { overflow-x: auto; padding: 14px; border: 1px solid #262626; background: #0b0b0b; border-radius: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <main class="home">
+    <h1>miniplan</h1>
+    <p>Authenticated static HTML draft publishing for agents.</p>
+    <pre>miniplan upload ./plan.html</pre>
+    <p>${
+    pagesOpen
+      ? "<a href=\"/dashboard\">My drafts</a> · <a href=\"/cli/auth\">CLI setup</a>"
+      : "<a href=\"https://github.com/andysolomon/miniplan#readme\">README</a>"
+  }</p>
+    <p>Health: <a href="/healthz">/healthz</a></p>
+    <p>Public base URL: ${escapeHtml(baseUrl)}</p>
+  </main>
+</body>
+</html>`
