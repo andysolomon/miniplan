@@ -37,26 +37,32 @@ const webPage = (title: string, body: string, header = "") =>
     .button:hover { background: #d4d4d4; text-decoration: none; }
     .linklike { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; padding: 0; }
     .linklike:hover { color: var(--fg); }
-    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; max-width: 900px; margin: 0 auto; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; max-width: 900px; margin: 0 auto; padding: 2px 20px; border-bottom: 1px solid var(--line); }
     .top nav { display: flex; align-items: center; gap: 18px; }
-    .top nav a { color: var(--muted); font-size: 14px; }
+    .top nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 14px; }
     .top nav a:hover { color: var(--fg); text-decoration: none; }
     .top nav a.active { color: var(--fg); font-weight: 600; }
     .top nav .brand { color: var(--fg); font-weight: 700; letter-spacing: -0.01em; margin-right: 6px; }
     .repo-link { font-family: ui-sans-serif, system-ui, sans-serif; font-weight: 400; margin-left: 8px; color: var(--muted); }
     .repo-link:hover { color: var(--fg); }
-    .row { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; padding: 10px 8px; margin: 0 -8px; border-bottom: 1px solid var(--line); }
+    .count { margin-left: 4px; color: var(--muted); font-size: 15px; font-weight: 400; letter-spacing: 0; }
+    .row { display: grid; grid-template-columns: minmax(0, 496px) 1fr 32px 60px 96px 148px; align-items: baseline; padding: 12px 8px; margin: 0 -8px; border-bottom: 1px solid var(--line); }
     .row:hover { background: var(--hover); }
-    .row-main { min-width: 0; overflow-wrap: anywhere; }
-    .row-title { color: var(--fg); font-weight: 600; }
-    .row-meta { white-space: nowrap; }
-    .row-meta form { display: inline; }
-    .row-meta a { color: var(--muted); }
-    .row-meta a:hover { color: var(--fg); }
-    .star { background: none; border: 0; padding: 0 6px 0 0; cursor: pointer; font-size: 14px; color: var(--muted); }
+    .row-main { grid-column: 1; min-width: 0; max-width: 480px; padding-right: 16px; overflow-wrap: anywhere; }
+    .row-head { display: flex; align-items: baseline; }
+    .row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 600; }
+    .row-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 2px; line-height: 1.4; }
+    .row-star { grid-column: 3; }
+    .star { min-width: 24px; min-height: 24px; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-size: 16px; line-height: 1; color: var(--muted); }
     .star:hover { color: var(--fg); }
     .star.on { color: var(--warn); }
-    .tag { font-size: 12px; margin-left: 8px; }
+    .row-meta { display: contents; }
+    .row-meta > * { color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .row-meta a { color: var(--muted); }
+    .row-meta a:hover { color: var(--fg); }
+    .row-details { grid-column: 4; }
+    .row-versions, .row-date { text-align: right; }
+    .tag { flex: none; font-size: 12px; margin-left: 8px; }
     .tag.warn { color: var(--warn); }
     table { width: 100%; border-collapse: collapse; margin-top: 18px; }
     th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -64,11 +70,23 @@ const webPage = (title: string, body: string, header = "") =>
     tr:hover td { background: var(--hover); }
     .keybox { display: flex; gap: 10px; align-items: center; background: #0b0b0b; border: 1px solid #262626; border-radius: 8px; padding: 14px; margin: 14px 0; }
     .keybox code { flex: 1; background: none; border: 0; font-size: 14px; }
-    @media (max-width: 640px) {
-      .row { flex-direction: column; gap: 6px; }
-      .row-meta { white-space: normal; }
+    @media (max-width: 720px) {
+      main { margin-top: 24px; padding: 0 16px; }
+      .top { padding: 2px 16px; }
       .top .account { display: none; }
       .table-scroll { overflow-x: auto; }
+      .row { grid-template-columns: minmax(0, 1fr) 44px; padding: 8px 8px 4px; }
+      .row-main { padding: 6px 8px 0 0; }
+      .row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+      .row-star { grid-column: 2; grid-row: 1; align-self: start; }
+      .star { width: 44px; height: 44px; font-size: 18px; text-align: right; }
+      .row-meta { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; gap: 16px; }
+      .row-details { order: 1; margin-left: auto; }
+      .row-details a { display: inline-flex; align-items: center; min-height: 44px; }
+    }
+    @media (max-width: 350px) {
+      .row-meta { gap: 10px; }
+      .row-time { display: none; }
     }
   </style>
 </head>
@@ -111,21 +129,23 @@ const draftRow = (draft: DashboardDraft): string => {
     ? { action: "unfavorite", label: "Remove from favorites", star: "★", className: "star on" }
     : { action: "favorite", label: "Add to favorites", star: "☆", className: "star" }
   const path = `/dashboard/drafts/${escapeHtml(draft.draftId)}`
+  const [day = "", time = ""] = formatDate(draft.updatedAt).split(" ")
   return `
           <div class="row">
             <div class="row-main">
-              <a class="row-title" href="${escapeHtml(draft.publicUrl)}" ${newTab}>${escapeHtml(draft.title)}</a>
-              ${draft.disabled ? "<span class=\"tag warn\">disabled</span>" : ""}
-              ${draft.description ? `<div class="muted small">${escapeHtml(draft.description)}</div>` : ""}
+              <div class="row-head">
+                <a class="row-title" href="${escapeHtml(draft.publicUrl)}" title="${escapeHtml(draft.title)}" ${newTab}>${escapeHtml(draft.title)}</a>
+                ${draft.disabled ? "<span class=\"tag warn\">disabled</span>" : ""}
+              </div>
+              ${draft.description ? `<div class="row-description muted small">${escapeHtml(draft.description)}</div>` : ""}
             </div>
-            <div class="row-meta muted small mono">
-              <form method="post" action="${path}/${toggle.action}">
-                <button class="${toggle.className}" type="submit" title="${toggle.label}" aria-label="${toggle.label}">${toggle.star}</button>
-              </form>
-              <a href="${path}">Details</a> ·
-              v${draft.latestVersionNumber ?? "—"} · ${draft.versionCount} version${draft.versionCount === 1 ? "" : "s"} · ${
-    escapeHtml(formatDate(draft.updatedAt))
-  }
+            <form class="row-star" method="post" action="${path}/${toggle.action}">
+              <button class="${toggle.className}" type="submit" title="${toggle.label}" aria-label="${toggle.label}">${toggle.star}</button>
+            </form>
+            <div class="row-meta">
+              <span class="row-details"><a href="${path}">Details</a></span>
+              <span class="row-versions mono">${draft.versionCount} version${draft.versionCount === 1 ? "" : "s"}</span>
+              <span class="row-date mono">${day}<span class="row-time"> ${time}</span></span>
             </div>
           </div>`
 }
@@ -173,7 +193,7 @@ export const dashboardPage = (accountName: string, drafts: ReadonlyArray<Dashboa
     "My drafts — miniplan",
     `
       <main>
-        <h1>My drafts</h1>${
+        <h1>My drafts${drafts.length ? ` <span class="count">${drafts.length}</span>` : ""}</h1>${
       sections.join("") ||
       `
         <p class="muted">No drafts yet. Publish one with <code>miniplan upload plan.html</code> using a key from <a href="/cli/auth">CLI setup</a>.</p>`

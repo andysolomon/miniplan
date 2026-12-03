@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My drafts — miniplan (mock, sample data)</title>
+<meta name="color-scheme" content="dark">
+<style>
+:root { color-scheme: dark; --bg: #000; --fg: #fff; --muted: #8b8b8b; --line: #1c1c1c; --hover: #0b0b0b; --accent: #8ab4ff; --warn: #f5b84a; --sans: Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.top, main { max-width: 900px; margin: 0 auto; padding: 0 20px; }
+.top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); }
+.top nav { display: flex; gap: 18px; }
+.top a { display: inline-flex; align-items: center; min-height: 48px; color: var(--muted); font-size: 14px; }
+.top a:hover { color: var(--fg); text-decoration: none; }
+.top .brand { color: var(--fg); font-weight: 700; margin-right: 6px; }
+.top [aria-current] { color: var(--fg); font-weight: 600; }
+.account { color: var(--muted); font-size: 13px; }
+main { margin: 36px auto 80px; }
+h1 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+.count { color: var(--muted); font-size: 15px; font-weight: 400; letter-spacing: 0; }
+h2 { display: flex; align-items: baseline; gap: 10px; margin: 32px -8px 0; padding: 0 8px 8px; border-bottom: 1px solid var(--line); font: 600 13px var(--mono); overflow-wrap: anywhere; }
+h2 a { flex: none; color: var(--muted); font: 400 13px var(--sans); }
+.row { display: grid; grid-template-columns: minmax(0, 496px) 1fr 32px 60px 96px 148px; align-items: baseline; margin: 0 -8px; padding: 12px 8px; border-bottom: 1px solid var(--line); }
+.row:hover { background: var(--hover); }
+.text { grid-column: 1; min-width: 0; padding-right: 16px; overflow-wrap: anywhere; }
+.head { display: flex; align-items: baseline; }
+.title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tag { flex: none; margin-left: 8px; color: var(--warn); font-size: 12px; }
+.description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.star { grid-column: 3; width: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; text-align: left; cursor: pointer; }
+.star:hover { color: var(--fg); }
+.star[aria-pressed="true"] { color: var(--warn); }
+.meta { display: contents; color: var(--muted); }
+.meta > * { color: var(--muted); font: 13px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meta a:hover { color: var(--fg); }
+.meta .details { grid-column: 4; font-family: var(--sans); }
+.meta .versions, .meta time { text-align: right; }
+@media (max-width: 720px) {
+  .account { display: none; }
+  main { margin-top: 24px; }
+  .top, main { padding-inline: 16px; }
+  .row { grid-template-columns: minmax(0, 1fr) 44px; padding: 8px 8px 4px; }
+  .text { padding: 6px 8px 0 0; }
+  .title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .star { grid-column: 2; grid-row: 1; width: 44px; height: 44px; margin-right: 0; text-align: right; align-self: start; font-size: 18px; }
+  .meta { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; gap: 16px; }
+  .meta .details { order: 3; margin-left: auto; }
+  .meta .details a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+@media (max-width: 350px) {
+  .meta { gap: 10px; }
+  .meta time span { display: none; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <nav aria-label="Main"><a class="brand" href="#">miniplan</a><a href="#" aria-current="page">My drafts</a><a href="#">CLI setup</a></nav>
+  <span class="account">Bootstrap Account</span>
+</header>
+<main>
+  <h1>My drafts <span class="count">7</span></h1>
+
+  <section>
+    <h2>Favorites</h2>
+    <div class="row">
+      <div class="text"><div class="head"><a class="title" href="#">miniplan v2: our own CLI</a></div><p class="description">Why miniplan gets its own client: the key page, the zero-dependency CLI, and what stays compatible with Postplan.</p></div>
+      <button class="star" type="button" aria-pressed="true" aria-label="Favorite: miniplan v2: our own CLI">★</button>
+      <div class="meta"><span class="details"><a href="#">Details</a></span><span class="versions">3 versions</span><time datetime="2026-12-01T08:44">2026-12-01<span> 08:44</span></time></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>andysolomon/miniplan <a href="#">GitHub ↗</a></h2>
+    <div class="row">
+      <div class="text"><div class="head"><a class="title" href="#">Dashboard rows</a></div><p class="description">One-line titles with a short description underneath, held to a readable width on every screen.</p></div>
+      <button class="star" type="button" aria-pressed="false" aria-label="Favorite: Dashboard rows">☆</button>
+      <div class="meta"><span class="details"><a href="#">Details</a></span><span class="versions">2 versions</span><time datetime="2026-12-03T10:21">2026-12-03<span> 10:21</span></time></div>
+    </div>
+    <div class="row">
+      <div class="text"><div class="head"><a class="title" href="#">System design</a></div><p class="description">How the server, Postgres and Garage fit together inside the kind cluster.</p></div>
+      <button class="star" type="button" aria-pressed="false" aria-label="Favorite: System design">☆</button>
+      <div class="meta"><span class="details"><a href="#">Details</a></span><span class="versions">12 versions</span><time datetime="2026-12-01T14:11">2026-12-01<span> 14:11</span></time></div>
+    </div>
+    <div class="row">
+      <div class="text"><div class="head"><a class="title" href="#">A report on every restart, outage and recovery the exit gate rehearsed before v1 shipped</a></div><p class="description">A title this long stays on one line on a desktop and two on a phone. The full title is on the Draft’s Details page.</p></div>
+      <button class="star" type="button" aria-pressed="false" aria-label="Favorite: A report on every restart, outage and recovery the exit gate rehearsed before v1 shipped">☆</button>
+      <div class="meta"><span class="details"><a href="#">Details</a></span><span class="versions">1 version</span><time datetime="2026-12-01T08:36">2026-12-01<span> 08:36</span></time></div>
+    </div>
+    <div class="row">
+      <div class="text"><div class="head"><a class="title" href="#">Exit gate results</a><span class="tag">disabled</span></div><p class="description">Every acceptance check for v1, with what was run and what happened.</p></div>
+      <button class="star" type="button" aria-pressed="false" aria-label="Favorite: Exit gate results">☆</button>
+      <div class="meta"><span class="details"><a href="#">Details</a></span><span class="versions">4 versions</span><time datetime="2026-11-30T17:05">2026-11-30<span> 17:05</span></time></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>No repository</h2>
+    <div class="row">
+      <div class="text"><div class="head"><a class="title" href="#">A miniplan example</a></div><p class="description">The smallest page that passes the HTML Policy.</p></div>
+      <button class="star" type="button" aria-pressed="false" aria-label="Favorite: A miniplan example">☆</button>
+      <div class="meta"><span class="details"><a href="#">Details</a></span><span class="versions">1 version</span><time datetime="2026-11-29T09:10">2026-11-29<span> 09:10</span></time></div>
+    </div>
+    <div class="row">
+      <div class="text"><div class="head"><a class="title" href="#">plan.html</a></div></div>
+      <button class="star" type="button" aria-pressed="false" aria-label="Favorite: plan.html">☆</button>
+      <div class="meta"><span class="details"><a href="#">Details</a></span><span class="versions">1 version</span><time datetime="2026-11-28T16:20">2026-11-28<span> 16:20</span></time></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>
