@@ -48,7 +48,7 @@ const webPage = (title: string, body: string, header = "") =>
     .count { margin-left: 4px; color: var(--muted); font-size: 15px; font-weight: 400; letter-spacing: 0; }
     .row { display: grid; grid-template-columns: minmax(0, 496px) 1fr 32px 60px 96px 148px; align-items: baseline; padding: 12px 8px; margin: 0 -8px; border-bottom: 1px solid var(--line); }
     .row:hover { background: var(--hover); }
-    .row-main { grid-column: 1; min-width: 0; padding-right: 16px; overflow-wrap: anywhere; }
+    .row-main { grid-column: 1; min-width: 0; max-width: 480px; padding-right: 16px; overflow-wrap: anywhere; }
     .row-head { display: flex; align-items: baseline; }
     .row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 600; }
     .row-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 2px; line-height: 1.4; }
