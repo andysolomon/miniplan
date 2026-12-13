@@ -106,7 +106,7 @@ describe.skipIf(!hasTestDatabase)("the Reader", () => {
         assert.strictEqual(yield* opensOn("versions", maya), plan)
         const { text } = yield* send("GET", `/groups/versions/d/${plan}`, maya)
         assert.include(text, "You read Version 1")
-        assert.include(text, `/d/${plan}/v/2"`)
+        assert.include((yield* send("GET", `/groups/versions/d/${plan}?view=draft`, maya)).text, `/d/${plan}/v/2"`)
       }))
 
     it.effect("a Version that arrives while someone reads stays unread, and a reading never goes back", () =>

@@ -5,6 +5,7 @@ import { HttpIncomingMessage, HttpRouter, type HttpServerRequest, HttpServerResp
 import { SqlClient } from "effect/sql"
 import { keyPage, publicBaseUrl } from "../config.ts"
 import { bootstrapAccountId, cleanText } from "../domain/api-keys.ts"
+import { changesBetween } from "../domain/changes.ts"
 import {
   accountGroups,
   cancelInvite,
@@ -21,6 +22,7 @@ import {
 import { getDraftPublicUrl, getRequestBaseUrl } from "../domain/public-url.ts"
 import { markRead, nextUnread, type ReaderDraft, readerDrafts } from "../domain/readings.ts"
 import { endSession, sessionAccountId, sessionDays, startSession } from "../domain/web-sessions.ts"
+import { DraftStorage } from "../storage/DraftStorage.ts"
 import {
   groupNotFoundPage,
   groupsPage,
@@ -31,7 +33,7 @@ import {
   signInPage,
   type Viewer
 } from "./group-pages.ts"
-import { draftGonePage, emptyReaderPage, readerPage, readerParts } from "./reader-pages.ts"
+import { draftGonePage, emptyReaderPage, readerPage, readerParts, type ReaderView } from "./reader-pages.ts"
 import { forbidden, html, isSameOrigin, isTrustedHost, serverError, unavailable } from "./web.ts"
 
 type Request = HttpServerRequest.HttpServerRequest
@@ -92,6 +94,7 @@ export const viewerOf = Effect.fn("viewerOf")(function*(request: Request) {
 export const GroupRoutes = HttpRouter.use(
   Effect.fn(function*(router) {
     const sql = yield* SqlClient.SqlClient
+    const storage = yield* DraftStorage
     const configuredBase = Option.getOrUndefined(yield* publicBaseUrl)?.trim().replace(/\/+$/, "") || undefined
 
     if (!(yield* keyPage)) {
@@ -238,13 +241,23 @@ export const GroupRoutes = HttpRouter.use(
     yield* add(
       "GET",
       "/groups/:slug/d/:draftId",
-      withOpenDraft((viewer, group, drafts, open, request) => {
-        const link = getDraftPublicUrl(open.slug ?? open.draft_id, {
-          publicBaseUrl: configuredBase,
-          requestBaseUrl: getRequestBaseUrl(request.headers)
+      withOpenDraft((viewer, group, drafts, open, request) =>
+        Effect.gen(function*() {
+          const link = getDraftPublicUrl(open.slug ?? open.draft_id, {
+            publicBaseUrl: configuredBase,
+            requestBaseUrl: getRequestBaseUrl(request.headers)
+          })
+          const show = (view: ReaderView) => html(readerPage(viewer, group, drafts, open, link, view))
+          if (!open.unread || open.readVersion === undefined) return show("only-draft")
+          if (new URLSearchParams(request.url.split("?")[1]).get("view") === "draft") return show("draft")
+          const from = open.readVersion
+          const to = open.version_number
+          const comparison = yield* changesBetween(open.draft_id, from, to).pipe(
+            Effect.provideService(DraftStorage, storage)
+          )
+          return show({ draftId: open.draft_id, from, to, comparison })
         })
-        return Effect.succeed(html(readerPage(viewer, group, drafts, open, link)))
-      })
+      )
     )
 
     yield* add(
