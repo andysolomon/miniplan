@@ -19,7 +19,7 @@ import {
   openInvites
 } from "../domain/groups.ts"
 import { getRequestBaseUrl } from "../domain/public-url.ts"
-import { endSession, sessionAccountId, sessionDays, startSession } from "../domain/web-sessions.ts"
+import { endSession, sessionDays, startSession } from "../domain/web-sessions.ts"
 import {
   groupNotFoundPage,
   groupPage,
@@ -30,11 +30,10 @@ import {
   signInPage,
   type Viewer
 } from "./group-pages.ts"
+import { sessionCookie, sessionOf } from "./session.ts"
 import { forbidden, html, isSameOrigin, isTrustedHost, serverError, unavailable } from "./web.ts"
 
 type Request = HttpServerRequest.HttpServerRequest
-
-export const sessionCookie = "miniplan_session"
 
 const maxFormBytes = 8 * 1024
 
@@ -75,8 +74,7 @@ const onLoopback = (request: Request) =>
   request.headers["x-forwarded-host"] === undefined
 
 export const viewerOf = Effect.fn("viewerOf")(function*(request: Request) {
-  const token = request.cookies[sessionCookie]
-  const accountId = token ? yield* sessionAccountId(token) : undefined
+  const accountId = (yield* sessionOf(request))?.accountId
   if (accountId !== undefined) return { accountId, signedIn: true } satisfies Viewer
   if (onLoopback(request)) return { accountId: bootstrapAccountId, signedIn: false } satisfies Viewer
   return undefined

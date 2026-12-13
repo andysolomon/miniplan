@@ -1,13 +1,33 @@
+import * as ByteSize from "effect/ByteSize"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import { HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
+import { HttpIncomingMessage, HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { keyPage, publicBaseUrl } from "../config.ts"
-import { accountName, bootstrapAccountId, bootstrapApiKeyId, listApiKeys, mintApiKey, revokeApiKey } from "../domain/api-keys.ts"
+import {
+  accountName,
+  bootstrapAccountId,
+  bootstrapApiKeyId,
+  cleanText,
+  listApiKeys,
+  mintApiKey,
+  revokeApiKey
+} from "../domain/api-keys.ts"
 import { accountDraftWithVersions, listAccountDrafts, setDraftFavorite } from "../domain/drafts.ts"
 import { getDraftPublicUrl, getRequestBaseUrl } from "../domain/public-url.ts"
+import { signInPage } from "./group-pages.ts"
 import { htmlType, notFound } from "./serve.ts"
-import { cliAuthPage, dashboardPage, draftDetailPage, homePage, newKeyPage, signInProblemPage } from "./web-pages.ts"
+import { sessionOf } from "./session.ts"
+import {
+  cliAuthPage,
+  dashboardPage,
+  draftDetailPage,
+  homePage,
+  type KeyMaker,
+  maxKeyNameLength,
+  newKeyPage,
+  signInProblemPage
+} from "./web-pages.ts"
 
 export const unavailable = HttpServerResponse.text(signInProblemPage, { status: 503, contentType: htmlType })
 
@@ -75,6 +95,18 @@ const noFraming = HttpServerResponse.setHeaders({
 export const html = (body: string) => HttpServerResponse.text(body, { contentType: htmlType })
 
 export const serverError = HttpServerResponse.text("Internal server error.", { status: 500 })
+
+const signInNeeded = HttpServerResponse.setStatus(html(signInPage), 401)
+
+const maxKeyFormBytes = 8 * 1024
+
+const keyNameFrom = (request: HttpServerRequest.HttpServerRequest) =>
+  request.text.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(maxKeyFormBytes)),
+    Effect.map((text) => cleanText(new URLSearchParams(text).get("name")?.replace(/\s+/g, " "), maxKeyNameLength)),
+    Effect.orElseSucceed(() => undefined),
+    Effect.map((name) => name ?? `CLI · ${new Date().toISOString().slice(0, 10)}`)
+  )
 
 export const WebRoutes = HttpRouter.use(
   Effect.fn(function*(router) {
@@ -157,40 +189,48 @@ export const WebRoutes = HttpRouter.use(
           ))
       }
 
+      const withKeyMaker = <E, R>(
+        request: HttpServerRequest.HttpServerRequest,
+        handle: (accountId: string, maker: KeyMaker) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+      ) =>
+        Effect.gen(function*() {
+          const session = yield* sessionOf(request)
+          const accountId = session === undefined ? bootstrapAccountId : session.accountId
+          if (accountId === undefined) return signInNeeded
+          return yield* handle(accountId, { name: yield* accountName(accountId), isMember: session !== undefined })
+        }).pipe(withSql)
+
       yield* router.add("GET", "/cli/auth", (request) =>
         guarded(
           request,
           trustedHost,
-          Effect.all([accountName(bootstrapAccountId), listApiKeys(bootstrapAccountId)]).pipe(
-            Effect.map(([name, keys]) => html(cliAuthPage(name, baseUrlOf(request), keys))),
-            withSql
-          )
+          withKeyMaker(request, (accountId, maker) =>
+            listApiKeys(accountId).pipe(Effect.map((keys) => html(cliAuthPage(maker, baseUrlOf(request), keys)))))
         ))
 
       yield* router.add("POST", "/cli/auth/keys", (request) =>
         guarded(
           request,
           isSameOrigin,
-          Effect.all([
-            accountName(bootstrapAccountId),
-            mintApiKey(bootstrapAccountId, `CLI · ${new Date().toISOString().slice(0, 10)}`)
-          ]).pipe(
-            Effect.map(([name, minted]) => html(newKeyPage(name, baseUrlOf(request), minted.token, minted.name))),
-            withSql
-          )
+          withKeyMaker(request, (accountId, maker) =>
+            Effect.gen(function*() {
+              const minted = yield* mintApiKey(accountId, yield* keyNameFrom(request))
+              return html(newKeyPage(maker, baseUrlOf(request), minted.token, minted.name))
+            }))
         ))
 
       yield* router.add("POST", "/cli/auth/keys/:apiKeyId/revoke", (request) =>
         guarded(
           request,
           isSameOrigin,
-          Effect.gen(function*() {
-            const { apiKeyId } = yield* HttpRouter.params
-            if (apiKeyId !== undefined && apiKeyId !== bootstrapApiKeyId) {
-              yield* revokeApiKey(bootstrapAccountId, apiKeyId)
-            }
-            return HttpServerResponse.redirect("/cli/auth", { status: 302 })
-          }).pipe(withSql)
+          withKeyMaker(request, (accountId) =>
+            Effect.gen(function*() {
+              const { apiKeyId } = yield* HttpRouter.params
+              if (apiKeyId !== undefined && apiKeyId !== bootstrapApiKeyId) {
+                yield* revokeApiKey(accountId, apiKeyId)
+              }
+              return HttpServerResponse.redirect("/cli/auth", { status: 302 })
+            }))
         ))
     }
 
