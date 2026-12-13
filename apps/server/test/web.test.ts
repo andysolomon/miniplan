@@ -42,7 +42,15 @@ describe.skipIf(!hasTestDatabase)("web routes and the home page", () => {
         ["POST", "/dashboard/drafts/abc123def456/unfavorite"],
         ["GET", "/cli/auth"],
         ["POST", "/cli/auth/keys"],
-        ["POST", "/cli/auth/keys/key_1/revoke"]
+        ["POST", "/cli/auth/keys/key_1/revoke"],
+        ["GET", "/groups"],
+        ["POST", "/groups"],
+        ["POST", "/groups/sign-out"],
+        ["GET", "/groups/checkout"],
+        ["POST", "/groups/checkout/invites"],
+        ["POST", "/groups/checkout/invites/abc/cancel"],
+        ["GET", "/join/abc"],
+        ["POST", "/join/abc"]
       ] as const
     ) {
       it.effect(`${method} ${path} is 503 with upstream's sign-in problem page`, () =>

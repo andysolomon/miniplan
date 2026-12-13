@@ -2,8 +2,11 @@ import { assert, layer } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { SqlClient } from "effect/sql"
 import { describe } from "vitest"
+import initial from "../src/db/migrations/0001_initial.ts"
 import { currentMigration, latestMigration, runMigrations } from "../src/db/migrations.ts"
 import { hasTestDatabase, TestDatabaseLive } from "./helpers/database.ts"
+
+const groupTables = ["group_invites", "group_members", "groups", "web_sessions"]
 
 const upstreamTables = [
   "accounts",
@@ -17,7 +20,7 @@ const upstreamTables = [
 
 describe.skipIf(!hasTestDatabase)("migrations", () => {
   layer(TestDatabaseLive)((it) => {
-    it.effect("create upstream's seven tables", () =>
+    it.effect("create upstream's seven tables and the four for Groups", () =>
       Effect.gen(function*() {
         const sql = yield* SqlClient.SqlClient
         const rows = yield* sql<{ readonly table_name: string }>`
@@ -25,7 +28,7 @@ describe.skipIf(!hasTestDatabase)("migrations", () => {
           WHERE table_schema = 'public' AND table_name <> 'effect_sql_migrations'
           ORDER BY table_name
         `
-        assert.deepStrictEqual(rows.map((row) => row.table_name), upstreamTables)
+        assert.deepStrictEqual(rows.map((row) => row.table_name), [...upstreamTables, ...groupTables].sort())
       }))
 
     it.effect("carry upstream's later columns", () =>
@@ -53,6 +56,25 @@ describe.skipIf(!hasTestDatabase)("migrations", () => {
       Effect.gen(function*() {
         assert.strictEqual(yield* currentMigration, latestMigration)
         assert.deepStrictEqual(yield* runMigrations, [])
+      }))
+
+    it.effect("the Groups migration keeps the Drafts of a database that stopped at the first one", () =>
+      Effect.gen(function*() {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql.unsafe("DROP SCHEMA public CASCADE")
+        yield* sql.unsafe("CREATE SCHEMA public")
+        yield* sql.unsafe(`CREATE TABLE effect_sql_migrations (
+          migration_id INTEGER PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), name TEXT NOT NULL
+        )`)
+        yield* initial
+        yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (1, 'initial')`
+        yield* sql`INSERT INTO accounts (id, name) VALUES ('acct_old', 'Old')`
+        yield* sql`INSERT INTO drafts (id, account_id, title) VALUES ('abc123def456', 'acct_old', 'Kept')`
+
+        const applied = yield* runMigrations
+        assert.deepStrictEqual(applied.map(([id]) => id), [2])
+        assert.deepStrictEqual(yield* sql`SELECT id, title FROM drafts`, [{ id: "abc123def456", title: "Kept" }])
+        assert.strictEqual(yield* currentMigration, 2)
       }))
   })
 })

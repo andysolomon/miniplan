@@ -1,14 +1,16 @@
 import * as Effect from "effect/Effect"
 import { Migrator, SqlClient } from "effect/sql"
 import initial from "./migrations/0001_initial.ts"
+import groups from "./migrations/0002_groups.ts"
 
 const table = "effect_sql_migrations"
 
 const migrations = {
-  "0001_initial": initial
+  "0001_initial": initial,
+  "0002_groups": groups
 }
 
-export const latestMigration = 1
+export const latestMigration = 2
 
 export const runMigrations = Migrator.make({})({
   loader: Migrator.fromRecord(migrations),

@@ -109,6 +109,14 @@ Without `--api-url` it talks to `http://127.0.0.1:4210`. Pass `--api-url https:/
 
 http://127.0.0.1:4210/dashboard, "My drafts", lists the Bootstrap Account's Drafts by repository, with Favorites first. Open a Draft from its title, mark it as a Favorite with the star, and see its Versions under Details. It has no sign-in: the same `keyPage` switch and host rules as the key page apply, so anyone on your tailnet who can reach it can see every Draft's title and link, and change Favorites.
 
+## Groups
+
+http://127.0.0.1:4210/groups is Greatplan: make a Group there, then make an invite link for each person. A link works once, for 7 days. Whoever opens it gives a name, becomes a Member with an Account of their own, and stays signed in on that browser for a year. A lost browser needs a new invite, which makes a new Account.
+
+Invite links use `POSTPLAN_PUBLIC_BASE_URL` when it is set, so set it before you invite someone on another machine (see `tailscale serve` below). On that address `/groups` asks for a session: only a browser on the machine itself, with no session, acts as the owner. **The dashboard and the key page do not ask.** Anyone who can reach the server on your tailnet can open those as you, Members included, so invite only people you trust with that.
+
+The `keyPage` switch turns Groups on and off too.
+
 ## Point the Postplan CLI at miniplan
 
 The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.

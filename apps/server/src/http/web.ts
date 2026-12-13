@@ -9,7 +9,7 @@ import { getDraftPublicUrl, getRequestBaseUrl } from "../domain/public-url.ts"
 import { htmlType, notFound } from "./serve.ts"
 import { cliAuthPage, dashboardPage, draftDetailPage, homePage, newKeyPage, signInProblemPage } from "./web-pages.ts"
 
-const unavailable = HttpServerResponse.text(signInProblemPage, { status: 503, contentType: htmlType })
+export const unavailable = HttpServerResponse.text(signInProblemPage, { status: 503, contentType: htmlType })
 
 const ownerPageRoutes: ReadonlyArray<readonly ["GET" | "POST", HttpRouter.PathInput]> = [
   ["GET", "/dashboard"],
@@ -36,7 +36,7 @@ const clearSessionCookie = [
   ...(process.env.NODE_ENV === "development" ? [] : ["Secure"])
 ].join("; ")
 
-const forbidden = HttpServerResponse.text("Cross-site request refused.", { status: 403 })
+export const forbidden = HttpServerResponse.text("Cross-site request refused.", { status: 403 })
 
 const hostOf = (url: string): string | undefined => {
   try {
@@ -72,9 +72,9 @@ const noFraming = HttpServerResponse.setHeaders({
   "x-frame-options": "DENY"
 })
 
-const html = (body: string) => HttpServerResponse.text(body, { contentType: htmlType })
+export const html = (body: string) => HttpServerResponse.text(body, { contentType: htmlType })
 
-const serverError = HttpServerResponse.text("Internal server error.", { status: 500 })
+export const serverError = HttpServerResponse.text("Internal server error.", { status: 500 })
 
 export const WebRoutes = HttpRouter.use(
   Effect.fn(function*(router) {
