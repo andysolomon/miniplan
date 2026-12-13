@@ -21,7 +21,7 @@ import {
 } from "../domain/groups.ts"
 import { getDraftPublicUrl, getRequestBaseUrl } from "../domain/public-url.ts"
 import { markRead, nextUnread, type ReaderDraft, readerDrafts } from "../domain/readings.ts"
-import { endSession, sessionAccountId, sessionDays, startSession } from "../domain/web-sessions.ts"
+import { endSession, sessionDays, startSession } from "../domain/web-sessions.ts"
 import { DraftStorage } from "../storage/DraftStorage.ts"
 import {
   groupNotFoundPage,
@@ -34,12 +34,11 @@ import {
   type Viewer
 } from "./group-pages.ts"
 import { draftGonePage, emptyReaderPage, readerPage, readerParts, type ReaderView } from "./reader-pages.ts"
+import { sessionCookie, sessionOf } from "./session.ts"
 import { forbidden, html, isSameOrigin, isTrustedHost, serverError, unavailable } from "./web.ts"
 
 type Request = HttpServerRequest.HttpServerRequest
 type OpenGroup = NonNullable<Effect.Success<ReturnType<typeof groupForMember>>>
-
-export const sessionCookie = "miniplan_session"
 
 const maxFormBytes = 8 * 1024
 
@@ -84,8 +83,7 @@ const onLoopback = (request: Request) =>
   request.headers["x-forwarded-host"] === undefined
 
 export const viewerOf = Effect.fn("viewerOf")(function*(request: Request) {
-  const token = request.cookies[sessionCookie]
-  const accountId = token ? yield* sessionAccountId(token) : undefined
+  const accountId = (yield* sessionOf(request))?.accountId
   if (accountId !== undefined) return { accountId, signedIn: true } satisfies Viewer
   if (onLoopback(request)) return { accountId: bootstrapAccountId, signedIn: false } satisfies Viewer
   return undefined

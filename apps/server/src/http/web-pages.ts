@@ -68,6 +68,9 @@ const webPage = (title: string, body: string, header = "") =>
     th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
     th { color: var(--muted); font-weight: 500; font-size: 12px; }
     tr:hover td { background: var(--hover); }
+    .field { display: grid; gap: 6px; margin-bottom: 14px; font-size: 14px; }
+    .field input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; background: #0b0b0b; color: var(--fg); border: 1px solid #262626; border-radius: 6px; font: inherit; font-size: 16px; }
+    .key-name { min-width: 80px; overflow-wrap: anywhere; }
     .keybox { display: flex; gap: 10px; align-items: center; background: #0b0b0b; border: 1px solid #262626; border-radius: 8px; padding: 14px; margin: 14px 0; }
     .keybox code { flex: 1; background: none; border: 0; font-size: 14px; }
     @media (max-width: 720px) {
@@ -118,6 +121,27 @@ const pageHeader = (accountName: string, active: "dashboard" | "cli") => `
       <span class="muted small account">${escapeHtml(accountName)}</span>
     </header>
   `
+
+export const maxKeyNameLength = 60
+
+export interface KeyMaker {
+  readonly name: string
+  readonly isMember: boolean
+}
+
+const keyPageHeader = (maker: KeyMaker) =>
+  maker.isMember
+    ? `
+    <header class="top">
+      <nav>
+        <a href="/groups" class="brand">miniplan</a>
+        <a href="/groups">Groups</a>
+        <a href="/cli/auth" class="active">CLI setup</a>
+      </nav>
+      <span class="muted small account">${escapeHtml(maker.name)}</span>
+    </header>
+  `
+    : pageHeader(maker.name, "cli")
 
 const newTab = "target=\"_blank\" rel=\"noopener noreferrer\""
 
@@ -242,10 +266,10 @@ export const draftDetailPage = (accountName: string, draft: DraftDetail, version
 const uploadCommand = (baseUrl: string, key: string) =>
   `POSTPLAN_API_URL=${baseUrl} POSTPLAN_API_KEY=${key} npx postplan@0.0.6 upload ./plan.html`
 
-export const cliAuthPage = (accountName: string, baseUrl: string, keys: ReadonlyArray<ListedApiKey>) => {
+export const cliAuthPage = (maker: KeyMaker, baseUrl: string, keys: ReadonlyArray<ListedApiKey>) => {
   const rows = keys.map((key) => `
           <tr>
-            <td>${escapeHtml(key.name)}</td>
+            <td class="key-name">${escapeHtml(key.name)}</td>
             <td class="muted mono small">${escapeHtml(formatDate(key.created_at))}</td>
             <td class="muted mono small">${key.last_used_at ? escapeHtml(formatDate(key.last_used_at)) : "never used"}</td>
             <td>
@@ -261,6 +285,7 @@ export const cliAuthPage = (accountName: string, baseUrl: string, keys: Readonly
         <h1>Connect your CLI</h1>
         <p class="muted">Generate a key, then pass it to the CLI: <code>${escapeHtml(uploadCommand(baseUrl, "<key>"))}</code></p>
         <form method="post" action="/cli/auth/keys">
+          <label class="field">Name of the key, if you want one<input name="name" maxlength="${maxKeyNameLength}" placeholder="builder" autocomplete="off"></label>
           <button class="button" type="submit">Generate a new API key</button>
         </form>
         <p class="muted small">Each visit can mint a fresh key. Keys are shown once.</p>
@@ -274,17 +299,17 @@ export const cliAuthPage = (accountName: string, baseUrl: string, keys: Readonly
     }
       </main>
     `,
-    pageHeader(accountName, "cli")
+    keyPageHeader(maker)
   )
 }
 
-export const newKeyPage = (accountName: string, baseUrl: string, token: string, keyName: string) =>
+export const newKeyPage = (maker: KeyMaker, baseUrl: string, token: string, keyName: string) =>
   webPage(
     "Your new API key — miniplan",
     `
       <main class="narrow">
         <h1>Your new API key</h1>
-        <p class="muted">Named <strong>${escapeHtml(keyName)}</strong>. Shown once: copy it now and paste it into your terminal.</p>
+        <p class="muted">Named <strong class="key-name">${escapeHtml(keyName)}</strong>. Shown once: copy it now and paste it into your terminal.</p>
         <div class="keybox">
           <code id="key">${escapeHtml(token)}</code>
           <button class="button" id="copy" type="button">Copy</button>
@@ -299,7 +324,7 @@ export const newKeyPage = (accountName: string, baseUrl: string, token: string, 
         </script>
       </main>
     `,
-    pageHeader(accountName, "cli")
+    keyPageHeader(maker)
   )
 
 export const homePage = (baseUrl: string, pagesOpen: boolean) =>

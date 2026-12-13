@@ -87,7 +87,7 @@ const top = (viewer: Viewer, name?: string) => `
     <a class="brand" href="/groups">Greatplan</a>
     <div class="end">${name ? `<span class="dim who">${escapeHtml(name)}</span>` : ""}${
   viewer.signedIn
-    ? "<form method=\"post\" action=\"/groups/sign-out\"><button class=\"text-button\" type=\"submit\">Sign out</button></form>"
+    ? "<a href=\"/cli/auth\">CLI setup</a><form method=\"post\" action=\"/groups/sign-out\"><button class=\"text-button\" type=\"submit\">Sign out</button></form>"
     : "<a href=\"/dashboard\">My drafts</a>"
 }</div>
   </header>`
