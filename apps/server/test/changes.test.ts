@@ -179,6 +179,17 @@ unitDescribe("the words that changed between two Versions", () => {
     assert.strictEqual(compare(cases["deep nesting"]!("old", oneMiB / 4), cases["deep nesting"]!("new", oneMiB / 4))._tag, "too-large")
     assert.strictEqual(compare(cases["a rewrite"]!("old", oneMiB / 4), cases["a rewrite"]!("new", oneMiB / 4))._tag, "changed")
   })
+
+  unitIt("a Page the parser cannot read cheaply is too large to compare, within 2 seconds", { timeout: 30_000 }, () => {
+    const hostile: Record<string, (side: string) => string> = {
+      "one tag with 100,000 attributes": (side) => `<div ${Array.from({ length: 100_000 }, (_, at) => `${side}${at}`).join(" ")}>`,
+      "end tags that match nothing under deep nesting": (side) => `${side}${"<span>".repeat(500)}${"</q>".repeat(400_000)}`,
+      "void tags under deep nesting": (side) => `${side}${"<span>".repeat(500)}${"<hr>".repeat(400_000)}`
+    }
+    for (const [name, make] of Object.entries(hostile)) {
+      assert.strictEqual(within2Seconds(() => compare(make("old"), make("new")))._tag, "too-large", name)
+    }
+  })
 })
 
 const storage = memoryStorage()
