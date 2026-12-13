@@ -6,7 +6,7 @@ import initial from "../src/db/migrations/0001_initial.ts"
 import { currentMigration, latestMigration, runMigrations } from "../src/db/migrations.ts"
 import { hasTestDatabase, TestDatabaseLive } from "./helpers/database.ts"
 
-const groupTables = ["group_invites", "group_members", "groups", "web_sessions"]
+const groupTables = ["draft_readings", "group_drafts", "group_invites", "group_members", "groups", "web_sessions"]
 
 const upstreamTables = [
   "accounts",
@@ -20,7 +20,7 @@ const upstreamTables = [
 
 describe.skipIf(!hasTestDatabase)("migrations", () => {
   layer(TestDatabaseLive)((it) => {
-    it.effect("create upstream's seven tables and the four for Groups", () =>
+    it.effect("create upstream's seven tables and the five for Groups", () =>
       Effect.gen(function*() {
         const sql = yield* SqlClient.SqlClient
         const rows = yield* sql<{ readonly table_name: string }>`
@@ -58,7 +58,7 @@ describe.skipIf(!hasTestDatabase)("migrations", () => {
         assert.deepStrictEqual(yield* runMigrations, [])
       }))
 
-    it.effect("the Groups migration keeps the Drafts of a database that stopped at the first one", () =>
+    it.effect("the Groups migrations keep the Drafts of a database that stopped at the first one", () =>
       Effect.gen(function*() {
         const sql = yield* SqlClient.SqlClient
         yield* sql.unsafe("DROP SCHEMA public CASCADE")
@@ -72,9 +72,9 @@ describe.skipIf(!hasTestDatabase)("migrations", () => {
         yield* sql`INSERT INTO drafts (id, account_id, title) VALUES ('abc123def456', 'acct_old', 'Kept')`
 
         const applied = yield* runMigrations
-        assert.deepStrictEqual(applied.map(([id]) => id), [2])
+        assert.deepStrictEqual(applied.map(([id]) => id), [2, 3, 4])
         assert.deepStrictEqual(yield* sql`SELECT id, title FROM drafts`, [{ id: "abc123def456", title: "Kept" }])
-        assert.strictEqual(yield* currentMigration, 2)
+        assert.strictEqual(yield* currentMigration, 4)
       }))
   })
 })

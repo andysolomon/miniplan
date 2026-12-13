@@ -276,7 +276,7 @@ describe.skipIf(!hasTestDatabase)("the key page for a Member", () => {
         assert.include(owner, "<a href=\"/dashboard\" class=\"\">My drafts</a>")
         assert.include(owner, "Bootstrap Account</span>")
 
-        for (const path of ["/groups", "/groups/keys"]) {
+        for (const path of ["/groups", "/groups/keys/people"]) {
           assert.include((yield* send("GET", path, kim)).text, "<a href=\"/cli/auth\">CLI setup</a>")
           assert.notInclude((yield* send("GET", path)).text, "/cli/auth")
         }

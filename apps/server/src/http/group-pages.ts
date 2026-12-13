@@ -70,14 +70,14 @@ const styles = `
     }
   `
 
-const shell = (title: string, body: string, header = "") =>
+export const shell = (title: string, body: string, header = "", pageStyles = "") =>
   `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)} — Greatplan</title>
-  <style>${styles}</style>
+  <style>${styles}${pageStyles}</style>
 </head>
 <body>${header}${body}</body>
 </html>`
@@ -139,10 +139,10 @@ export const groupsPage = (
     top(viewer)
   )
 
-const dayOf = (date: Date) =>
+export const dayOf = (date: Date) =>
   date.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })
 
-export const groupPage = (
+export const peoplePage = (
   viewer: Viewer,
   group: GroupRow & { readonly member_name: string },
   members: ReadonlyArray<MemberRow>,
@@ -155,7 +155,7 @@ export const groupPage = (
     `
   <main>
     <h1>${escapeHtml(group.name)}</h1>
-    <p class="dim">No Drafts are shared here yet.</p>
+    <p><a href="/groups/${group.slug}">Read the Drafts</a></p>
     <section>
       <h2>People</h2>
       <ul class="rows">${
@@ -203,7 +203,7 @@ export const newInvitePage = (viewer: Viewer, group: GroupRow & { readonly membe
     <h1>Send this link to ${escapeHtml(name)}</h1>
     <p class="dim">It is shown once. It lets one person into ${escapeHtml(group.name)} and stops working after that, or after ${inviteDays} days.</p>
     <div class="link"><code id="link">${escapeHtml(link)}</code><button class="button hi" id="copy" type="button">Copy link</button></div>
-    <p><a href="/groups/${group.slug}">Back to ${escapeHtml(group.name)}</a></p>
+    <p><a href="/groups/${group.slug}/people">Back to people and invites</a></p>
     <script>
       document.getElementById("copy").addEventListener("click", async (event) => {
         const button = event.currentTarget;

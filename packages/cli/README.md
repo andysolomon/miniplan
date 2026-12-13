@@ -33,8 +33,13 @@ The key and the address are saved in `~/.miniplan` (the key with mode 600), so l
 | `download <draft>` | Save a Draft's HTML to a new file, to edit and upload again |
 | `delete <draft>` | Delete a Draft; its URL stops serving |
 | `disable <draft>` | Stop serving a Draft but keep it in the list |
+| `groups` | List the Groups your Account is in |
+| `share <draft> --group <name>` | List a Draft in a Group. Add `--note <text>` to say one line about it |
+| `unshare <draft> --group <name>` | Take a Draft out of a Group |
 
 `<draft>` is a Draft id, a Draft URL, or a custom URL name. Every command but `auth logout` takes `--api-url`, and every command but `auth` takes `--json`. `upload` takes `--draft <id>`, `--new` and `--description <text>`; `disable` takes `--reason <text>`.
+
+`--group` takes a Group's name in any case, or the last part of its page's address. You can share your own Drafts with Groups you are in. Sharing a Draft again changes its note when you pass `--note`, and `--note ""` removes it; a note has at most 200 characters. Sharing does not change who can open a Draft: anyone with its link still can.
 
 Uploading the same path again updates the same Draft: the CLI remembers which Draft each path went to, per server, in `~/.miniplan/drafts/`. Identical content keeps the current Version; changed content makes a new one.
 
