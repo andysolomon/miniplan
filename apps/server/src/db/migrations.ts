@@ -3,16 +3,18 @@ import { Migrator, SqlClient } from "effect/sql"
 import initial from "./migrations/0001_initial.ts"
 import groups from "./migrations/0002_groups.ts"
 import groupDrafts from "./migrations/0003_group_drafts.ts"
+import draftReadings from "./migrations/0004_draft_readings.ts"
 
 const table = "effect_sql_migrations"
 
 const migrations = {
   "0001_initial": initial,
   "0002_groups": groups,
-  "0003_group_drafts": groupDrafts
+  "0003_group_drafts": groupDrafts,
+  "0004_draft_readings": draftReadings
 }
 
-export const latestMigration = 3
+export const latestMigration = 4
 
 export const runMigrations = Migrator.make({})({
   loader: Migrator.fromRecord(migrations),

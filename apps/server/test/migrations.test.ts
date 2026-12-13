@@ -6,7 +6,7 @@ import initial from "../src/db/migrations/0001_initial.ts"
 import { currentMigration, latestMigration, runMigrations } from "../src/db/migrations.ts"
 import { hasTestDatabase, TestDatabaseLive } from "./helpers/database.ts"
 
-const groupTables = ["group_drafts", "group_invites", "group_members", "groups", "web_sessions"]
+const groupTables = ["draft_readings", "group_drafts", "group_invites", "group_members", "groups", "web_sessions"]
 
 const upstreamTables = [
   "accounts",
@@ -72,9 +72,9 @@ describe.skipIf(!hasTestDatabase)("migrations", () => {
         yield* sql`INSERT INTO drafts (id, account_id, title) VALUES ('abc123def456', 'acct_old', 'Kept')`
 
         const applied = yield* runMigrations
-        assert.deepStrictEqual(applied.map(([id]) => id), [2, 3])
+        assert.deepStrictEqual(applied.map(([id]) => id), [2, 3, 4])
         assert.deepStrictEqual(yield* sql`SELECT id, title FROM drafts`, [{ id: "abc123def456", title: "Kept" }])
-        assert.strictEqual(yield* currentMigration, 3)
+        assert.strictEqual(yield* currentMigration, 4)
       }))
   })
 })

@@ -5,7 +5,6 @@ import { HttpIncomingMessage, HttpRouter, type HttpServerRequest, HttpServerResp
 import { SqlClient } from "effect/sql"
 import { keyPage, publicBaseUrl } from "../config.ts"
 import { bootstrapAccountId, cleanText } from "../domain/api-keys.ts"
-import { groupDrafts } from "../domain/group-drafts.ts"
 import {
   accountGroups,
   cancelInvite,
@@ -19,21 +18,24 @@ import {
   maxNameLength,
   openInvites
 } from "../domain/groups.ts"
-import { getRequestBaseUrl } from "../domain/public-url.ts"
+import { getDraftPublicUrl, getRequestBaseUrl } from "../domain/public-url.ts"
+import { markRead, nextUnread, type ReaderDraft, readerDrafts } from "../domain/readings.ts"
 import { endSession, sessionAccountId, sessionDays, startSession } from "../domain/web-sessions.ts"
 import {
   groupNotFoundPage,
-  groupPage,
   groupsPage,
   inviteGonePage,
   joinPage,
   newInvitePage,
+  peoplePage,
   signInPage,
   type Viewer
 } from "./group-pages.ts"
+import { draftGonePage, emptyReaderPage, readerPage } from "./reader-pages.ts"
 import { forbidden, html, isSameOrigin, isTrustedHost, serverError, unavailable } from "./web.ts"
 
 type Request = HttpServerRequest.HttpServerRequest
+type OpenGroup = NonNullable<Effect.Success<ReturnType<typeof groupForMember>>>
 
 export const sessionCookie = "miniplan_session"
 
@@ -44,6 +46,9 @@ export const groupRoutes = [
   ["POST", "/groups"],
   ["POST", "/groups/sign-out"],
   ["GET", "/groups/:slug"],
+  ["GET", "/groups/:slug/d/:draftId"],
+  ["POST", "/groups/:slug/d/:draftId/read"],
+  ["GET", "/groups/:slug/people"],
   ["POST", "/groups/:slug/invites"],
   ["POST", "/groups/:slug/invites/:inviteId/cancel"],
   ["GET", "/join/:token"],
@@ -53,7 +58,7 @@ export const groupRoutes = [
 const page = (body: string, status: number) => HttpServerResponse.setStatus(html(body), status)
 
 const pageHeaders = HttpServerResponse.setHeaders({
-  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   "x-frame-options": "DENY",
   "referrer-policy": "same-origin"
 })
@@ -132,7 +137,7 @@ export const GroupRoutes = HttpRouter.use(
     const withGroup = <E, R>(
       handle: (
         viewer: Viewer,
-        group: NonNullable<Effect.Success<ReturnType<typeof groupForMember>>>,
+        group: OpenGroup,
         request: Request
       ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
     ) =>
@@ -183,7 +188,7 @@ export const GroupRoutes = HttpRouter.use(
           if (!(yield* createGroup(viewer.accountId, name, slug, ownerName))) {
             return yield* again(`The name "${name}" is taken. Choose another.`, 409)
           }
-          return seeOther(`/groups/${slug}`)
+          return seeOther(`/groups/${slug}/people`)
         })
       )
     )
@@ -199,10 +204,68 @@ export const GroupRoutes = HttpRouter.use(
       "GET",
       "/groups/:slug",
       withGroup((viewer, group) =>
+        readerDrafts(group.id, viewer.accountId).pipe(
+          Effect.map(([first]) =>
+            first === undefined
+              ? html(emptyReaderPage(viewer, group))
+              : seeOther(`/groups/${group.slug}/d/${first.draft_id}`)
+          )
+        )
+      )
+    )
+
+    const withOpenDraft = <E, R>(
+      handle: (
+        viewer: Viewer,
+        group: OpenGroup,
+        drafts: ReadonlyArray<ReaderDraft>,
+        open: ReaderDraft,
+        request: Request
+      ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) =>
+      withGroup((viewer, group, request) =>
+        Effect.gen(function*() {
+          const { draftId } = yield* HttpRouter.params
+          const drafts = yield* readerDrafts(group.id, viewer.accountId)
+          const open = drafts.find((draft) => draft.draft_id === draftId)
+          return open === undefined
+            ? page(draftGonePage(viewer, group, drafts), 404)
+            : yield* handle(viewer, group, drafts, open, request)
+        })
+      )
+
+    yield* add(
+      "GET",
+      "/groups/:slug/d/:draftId",
+      withOpenDraft((viewer, group, drafts, open, request) => {
+        const link = getDraftPublicUrl(open.slug ?? open.draft_id, {
+          publicBaseUrl: configuredBase,
+          requestBaseUrl: getRequestBaseUrl(request.headers)
+        })
+        return Effect.succeed(html(readerPage(viewer, group, drafts, open, link)))
+      })
+    )
+
+    yield* add(
+      "POST",
+      "/groups/:slug/d/:draftId/read",
+      withOpenDraft((viewer, group, drafts, open, request) =>
+        Effect.gen(function*() {
+          const version = (yield* readForm(request)).get("version") ?? ""
+          if (!/^[1-9]\d{0,8}$/.test(version)) return page("Bad request.", 400)
+          yield* markRead(viewer.accountId, open.draft_id, Number(version))
+          return seeOther(`/groups/${group.slug}/d/${(nextUnread(drafts, open.draft_id) ?? open).draft_id}`)
+        })
+      )
+    )
+
+    yield* add(
+      "GET",
+      "/groups/:slug/people",
+      withGroup((viewer, group) =>
         Effect.gen(function*() {
           const invites = group.owner_account_id === viewer.accountId ? yield* openInvites(group.id) : []
-          const drafts = yield* groupDrafts(group.id)
-          return html(groupPage(viewer, group, yield* groupMembers(group.id), invites, undefined, drafts))
+          return html(peoplePage(viewer, group, yield* groupMembers(group.id), invites))
         })
       )
     )
@@ -216,7 +279,7 @@ export const GroupRoutes = HttpRouter.use(
           const name = nameFrom(yield* readForm(request), "name")
           if (name === undefined) {
             return page(
-              groupPage(viewer, group, yield* groupMembers(group.id), yield* openInvites(group.id), "Say who the invite is for."),
+              peoplePage(viewer, group, yield* groupMembers(group.id), yield* openInvites(group.id), "Say who the invite is for."),
               400
             )
           }
@@ -235,7 +298,7 @@ export const GroupRoutes = HttpRouter.use(
           if (group.owner_account_id !== viewer.accountId) return forbidden
           const { inviteId } = yield* HttpRouter.params
           yield* cancelInvite(group.id, inviteId ?? "")
-          return seeOther(`/groups/${group.slug}`)
+          return seeOther(`/groups/${group.slug}/people`)
         })
       )
     )
