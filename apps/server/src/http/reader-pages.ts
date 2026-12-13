@@ -1,5 +1,6 @@
 import type { GroupRow } from "../domain/groups.ts"
 import { nextUnread, type ReaderDraft } from "../domain/readings.ts"
+import { changesStyles, changesView, type ComparedDraft } from "./changes-page.ts"
 import { dayOf, shell, type Viewer } from "./group-pages.ts"
 import { escapeHtml } from "./web-pages.ts"
 
@@ -201,19 +202,37 @@ const side = (viewer: Viewer, group: Group, drafts: ReadonlyArray<ReaderDraft>, 
 
 const staleLine = "<p class=\"stale\" id=\"stale\" role=\"status\"></p>"
 
+export type ReaderView = "only-draft" | "draft" | ComparedDraft
+
+const viewLinks = (group: Group, open: ReaderDraft, view: ReaderView) => {
+  if (view === "only-draft") return ""
+  const path = `/groups/${group.slug}/d/${open.draft_id}`
+  const link = (href: string, label: string, current: boolean) =>
+    `<a href="${href}"${current ? " aria-current=\"page\"" : ""}>${label}</a>`
+  return `<nav class="views" aria-label="Ways to read this Draft">${link(path, "What changed", view !== "draft")}${
+    link(`${path}?view=draft`, "Whole Draft", view === "draft")
+  }</nav>
+      `
+}
+
 export const readerPage = (
   viewer: Viewer,
   group: Group,
   drafts: ReadonlyArray<ReaderDraft>,
   open: ReaderDraft,
-  publicUrl: string
+  publicUrl: string,
+  view: ReaderView
 ) =>
   shell(
     `${open.title}, ${group.name}`,
     `
   <div class="reader" data-list="/groups/${group.slug}/list?open=${open.draft_id}&amp;version=${open.version_number}">${side(viewer, group, drafts, open.draft_id)}
     <main class="stage">
-      <div class="sheet"><iframe src="/d/${open.draft_id}/v/${open.version_number}" title="${escapeHtml(open.title)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe></div>
+      ${viewLinks(group, open, view)}${
+      typeof view === "object"
+        ? changesView(view)
+        : `<div class="sheet"><iframe src="/d/${open.draft_id}/v/${open.version_number}" title="${escapeHtml(open.title)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe></div>`
+    }
       ${staleLine}
       <div class="bar">
         <button class="button quiet all" id="all" type="button" aria-expanded="false">${allLabel(drafts)}</button>
@@ -227,7 +246,7 @@ export const readerPage = (
   </div>
   <script>${script}</script>`,
     "",
-    styles
+    view === "only-draft" ? styles : styles + changesStyles
   )
 
 const withoutDraft = (viewer: Viewer, group: Group, drafts: ReadonlyArray<ReaderDraft>, words: string) =>
