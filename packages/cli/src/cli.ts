@@ -38,6 +38,9 @@ Commands:
   download <draft>        Save a Draft's HTML to a new file, to edit and upload again
   delete <draft>          Delete a Draft; its URL stops serving
   disable <draft>         Stop serving a Draft but keep it
+  groups                  List the Groups you are in
+  share <draft>           List a Draft in a Group, or change its note there
+  unshare <draft>         Take a Draft out of a Group
 
 <draft> is a Draft id, a Draft URL, or a custom URL name.
 
@@ -48,6 +51,8 @@ Options:
   --new                   upload: always create a new Draft
   --description <text>    upload: a short description
   --reason <text>         disable: why
+  --group <name>          share, unshare: the Group's name, or its name in the address
+  --note <text>           share: one line about the Draft, at most 200 characters
   -v, --version           Print the version
   -h, --help              Print this help
 
@@ -62,6 +67,8 @@ const options = {
   new: { type: "boolean" },
   description: { type: "string" },
   reason: { type: "string" },
+  group: { type: "string" },
+  note: { type: "string" },
   version: { type: "boolean", short: "v" },
   help: { type: "boolean", short: "h" }
 } as const
@@ -73,6 +80,8 @@ type Flags = {
   readonly new?: boolean | undefined
   readonly description?: string | undefined
   readonly reason?: string | undefined
+  readonly group?: string | undefined
+  readonly note?: string | undefined
 }
 
 const accepts: Record<string, ReadonlyArray<keyof Flags>> = {
@@ -87,7 +96,10 @@ const accepts: Record<string, ReadonlyArray<keyof Flags>> = {
   unfavorite: ["api-url", "json"],
   download: ["api-url", "json"],
   delete: ["api-url", "json"],
-  disable: ["api-url", "json", "reason"]
+  disable: ["api-url", "json", "reason"],
+  groups: ["api-url", "json"],
+  share: ["api-url", "json", "group", "note"],
+  unshare: ["api-url", "json", "group"]
 }
 
 export const run = async (argv: ReadonlyArray<string>, io: Io, version: string): Promise<number> => {
@@ -165,6 +177,13 @@ const dispatch = async (argv: ReadonlyArray<string>, io: Io, version: string): P
       return ctx.remove(one("draft"))
     case "disable":
       return ctx.disable(one("draft"))
+    case "groups":
+      none()
+      return ctx.groups()
+    case "share":
+      return ctx.share(one("draft"))
+    case "unshare":
+      return ctx.unshare(one("draft"))
     default:
       throw new CliError(`Unknown command: ${command}`)
   }
@@ -505,6 +524,61 @@ class Context {
     if (!ok) throw new CliError(`Disable failed (HTTP ${status}): ${body.error || "unknown error"}`)
     if (this.flags.json) this.json({ ok: true, draftId: ref, disabled: true })
     else this.io.out(`Disabled ${ref}. It stays in your list but no longer serves.`)
+    return 0
+  }
+
+  async groups() {
+    const { apiKey, apiUrl } = this.auth()
+    const { body, ok } = await this.request(`${apiUrl}/api/groups`, { apiKey })
+    if (!ok) throw new CliError(body.error || "Failed to list Groups.")
+    const groups = (body.groups ?? []) as Array<{ slug: string; name: string }>
+    if (this.flags.json) {
+      this.json(groups)
+      return 0
+    }
+    if (groups.length === 0) {
+      this.io.out(`You are not in a Group yet. Make one at ${apiUrl}/groups, or ask for an invite link.`)
+      return 0
+    }
+    this.io.out(`Groups (${groups.length})\n`)
+    for (const group of groups) {
+      this.io.out(group.name)
+      this.io.out(`  ${apiUrl}/groups/${group.slug}`)
+    }
+    return 0
+  }
+
+  private groupDraftsUrl(command: string, apiUrl: string) {
+    const group = this.flags.group?.trim()
+    if (!group) throw new CliError(`${command} needs --group <name>. List yours with: miniplan groups`)
+    if (group === "." || group === "..") throw new CliError(`Not a Group name: ${group}`)
+    return { group, url: `${apiUrl}/api/groups/${encodeURIComponent(group)}/drafts` }
+  }
+
+  async share(input: string) {
+    const { apiKey, apiUrl } = this.auth()
+    const { url } = this.groupDraftsUrl("share", apiUrl)
+    const { body, ok, status } = await this.request(url, {
+      apiKey,
+      body: { draft: parseDraftRef(input), note: this.flags.note }
+    })
+    if (!ok) throw new CliError(`Share failed (HTTP ${status}): ${body.error || "unknown error"}`)
+    if (this.flags.json) this.json(body)
+    else {
+      this.io.out(`Shared "${body.draft.title}" with ${body.group.name}.`)
+      this.io.out(`Group: ${body.groupUrl}`)
+    }
+    return 0
+  }
+
+  async unshare(input: string) {
+    const { apiKey, apiUrl } = this.auth()
+    const { group, url } = this.groupDraftsUrl("unshare", apiUrl)
+    const ref = parseDraftRef(input)
+    const { body, ok, status } = await this.request(`${url}/${encodeURIComponent(ref)}`, { apiKey, method: "DELETE" })
+    if (!ok) throw new CliError(`Unshare failed (HTTP ${status}): ${body.error || "unknown error"}`)
+    if (this.flags.json) this.json({ ok: true, draft: ref, group, shared: false })
+    else this.io.out(`${ref} is no longer shared with ${group}.`)
     return 0
   }
 }

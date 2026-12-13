@@ -108,6 +108,19 @@ beforeAll(async () => {
     if (request.url === "/api/drafts/abc123def456" && request.method === "DELETE") return send(200, { ok: true })
     if (request.url === "/api/drafts/nope" && request.method === "DELETE") return send(404, { ok: false, error: "Draft not found." })
     if (request.url === "/api/drafts/abc123def456/disable") return send(200, { ok: true })
+    if (request.url === "/api/groups") return send(200, { groups: auth === `Bearer ${goodKey}` ? [{ slug: "checkout-team", name: "Checkout Team" }] : [] })
+    const sharing = request.url?.match(/^\/api\/groups\/([^/]+)\/drafts(?:\/([^/]+))?$/)
+    if (sharing) {
+      if (decodeURIComponent(sharing[1]!) !== "Checkout Team") return send(404, { ok: false, error: "Draft or Group not found." })
+      if (request.method === "DELETE") return send(200, { ok: true })
+      if (body.note?.length > 200) return send(400, { ok: false, error: "A note is at most 200 characters." })
+      return send(200, {
+        ok: true,
+        group: { slug: "checkout-team", name: "Checkout Team" },
+        draft: { draftId: "abc123def456", title: "Plan" },
+        groupUrl: `${apiUrl}/groups/checkout-team`
+      })
+    }
     if (request.url === "/api/check") return send(200, { ok: true, issues: [] })
     if (request.url === "/api/drafts" && request.method === "GET") {
       return send(200, { ok: true, drafts: [{ draftId: "abc123def456", slug: "demo", title: "Plan" }] })
@@ -323,6 +336,76 @@ describe("run", () => {
     const missing = capture()
     expect(await run(["delete", "nope", "--api-url", apiUrl], missing.io, "0.0.0")).toBe(1)
     expect(missing.errors()).toBe("Delete failed (HTTP 404): Draft not found.")
+  })
+
+  it("groups lists the Groups of the key's Account", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    const listed = capture()
+    expect(await run(["groups", "--api-url", apiUrl], listed.io, "0.0.0")).toBe(0)
+    expect(listed.text()).toBe(`Groups (1)\n\nCheckout Team\n  ${apiUrl}/groups/checkout-team`)
+    const json = capture()
+    expect(await run(["groups", "--api-url", apiUrl, "--json"], json.io, "0.0.0")).toBe(0)
+    expect(JSON.parse(json.text())).toEqual([{ slug: "checkout-team", name: "Checkout Team" }])
+    process.env.MINIPLAN_API_KEY = "pp_other"
+    const none = capture()
+    expect(await run(["groups", "--api-url", apiUrl], none.io, "0.0.0")).toBe(0)
+    expect(none.text()).toContain("You are not in a Group yet.")
+  })
+
+  it("share sends the Draft and the note, and leaves the note out when none is given", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    const shared = capture()
+    const args = ["share", `${apiUrl}/d/ABC123DEF456/`, "--group", "Checkout Team", "--api-url", apiUrl]
+    expect(await run([...args, "--note", "Read this first"], shared.io, "0.0.0")).toBe(0)
+    expect(seen.at(-1)).toEqual({
+      method: "POST",
+      url: "/api/groups/Checkout%20Team/drafts",
+      auth: `Bearer ${goodKey}`,
+      body: { draft: "abc123def456", note: "Read this first" }
+    })
+    expect(shared.text()).toBe(`Shared "Plan" with Checkout Team.\nGroup: ${apiUrl}/groups/checkout-team`)
+    const again = capture()
+    expect(await run([...args, "--json"], again.io, "0.0.0")).toBe(0)
+    expect(seen.at(-1)!.body).toEqual({ draft: "abc123def456" })
+    expect(JSON.parse(again.text())).toMatchObject({ ok: true, draft: { draftId: "abc123def456" }, groupUrl: `${apiUrl}/groups/checkout-team` })
+    const long = capture()
+    expect(await run([...args, "--note", "x".repeat(201)], long.io, "0.0.0")).toBe(1)
+    expect(long.errors()).toBe("Share failed (HTTP 400): A note is at most 200 characters.")
+  })
+
+  it("unshare takes a Draft out by id or custom URL name", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    const gone = capture()
+    expect(await run(["unshare", "Demo", "--group", "Checkout Team", "--api-url", apiUrl], gone.io, "0.0.0")).toBe(0)
+    expect(seen.at(-1)).toMatchObject({ method: "DELETE", url: "/api/groups/Checkout%20Team/drafts/demo" })
+    expect(gone.text()).toBe("demo is no longer shared with Checkout Team.")
+    const json = capture()
+    expect(await run(["unshare", "abc123def456", "--group", "Checkout Team", "--api-url", apiUrl, "--json"], json.io, "0.0.0")).toBe(0)
+    expect(JSON.parse(json.text())).toEqual({ ok: true, draft: "abc123def456", group: "Checkout Team", shared: false })
+  })
+
+  it("share and unshare need a Group, and never send a group that would change the address", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    for (const command of ["share", "unshare"]) {
+      for (
+        const [group, message] of [
+          [[], `${command} needs --group <name>`],
+          [["--group", " "], `${command} needs --group <name>`],
+          [["--group", "."], "Not a Group name: ."],
+          [["--group", ".."], "Not a Group name: .."]
+        ] as const
+      ) {
+        const result = capture()
+        expect(await run([command, "abc123def456", ...group, "--api-url", apiUrl], result.io, "0.0.0")).toBe(1)
+        expect(result.errors()).toContain(message)
+      }
+      expect(seen).toEqual([])
+    }
+    for (const [command, label] of [["share", "Share"], ["unshare", "Unshare"]] as const) {
+      const missing = capture()
+      expect(await run([command, "abc123def456", "--group", "Nope", "--api-url", apiUrl], missing.io, "0.0.0")).toBe(1)
+      expect(missing.errors()).toBe(`${label} failed (HTTP 404): Draft or Group not found.`)
+    }
   })
 
   it("check reports an unreachable server instead of crashing", async () => {

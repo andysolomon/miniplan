@@ -5,6 +5,7 @@ import { HttpIncomingMessage, HttpRouter, type HttpServerRequest, HttpServerResp
 import { SqlClient } from "effect/sql"
 import { keyPage, publicBaseUrl } from "../config.ts"
 import { bootstrapAccountId, cleanText } from "../domain/api-keys.ts"
+import { groupDrafts } from "../domain/group-drafts.ts"
 import {
   accountGroups,
   cancelInvite,
@@ -200,7 +201,8 @@ export const GroupRoutes = HttpRouter.use(
       withGroup((viewer, group) =>
         Effect.gen(function*() {
           const invites = group.owner_account_id === viewer.accountId ? yield* openInvites(group.id) : []
-          return html(groupPage(viewer, group, yield* groupMembers(group.id), invites))
+          const drafts = yield* groupDrafts(group.id)
+          return html(groupPage(viewer, group, yield* groupMembers(group.id), invites, undefined, drafts))
         })
       )
     )
