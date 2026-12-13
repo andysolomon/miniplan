@@ -251,6 +251,11 @@ export const signInPage = messagePage(
   "This browser is not signed in. Use the invite link you were sent, or ask for a new one. If this miniplan is yours, open this page on the machine it runs on."
 )
 
+export const ownerOnlyPage = messagePage(
+  "Only on the machine itself",
+  "My drafts and the owner's API Keys open only in a browser on the machine that runs miniplan. <a href=\"/groups\">See your Groups</a>."
+)
+
 export const groupNotFoundPage = messagePage(
   "Group not found",
   "There is no Group here that you are in. <a href=\"/groups\">See your Groups</a>."

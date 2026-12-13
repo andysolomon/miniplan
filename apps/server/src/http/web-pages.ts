@@ -327,7 +327,13 @@ export const newKeyPage = (maker: KeyMaker, baseUrl: string, token: string, keyN
     keyPageHeader(maker)
   )
 
-export const homePage = (baseUrl: string, pagesOpen: boolean) =>
+const homeLinks = {
+  owner: "<a href=\"/dashboard\">My drafts</a> · <a href=\"/cli/auth\">CLI setup</a> · <a href=\"/groups\">Groups</a>",
+  visitor: "<a href=\"/groups\">Groups</a> · <a href=\"/cli/auth\">CLI setup</a>",
+  closed: "<a href=\"https://github.com/andysolomon/miniplan#readme\">README</a>"
+}
+
+export const homePage = (baseUrl: string, pages: keyof typeof homeLinks) =>
   `<!doctype html>
 <html lang="en">
 <head>
@@ -350,11 +356,7 @@ export const homePage = (baseUrl: string, pagesOpen: boolean) =>
     <h1>miniplan</h1>
     <p>Authenticated static HTML draft publishing for agents.</p>
     <pre>miniplan upload ./plan.html</pre>
-    <p>${
-    pagesOpen
-      ? "<a href=\"/dashboard\">My drafts</a> · <a href=\"/cli/auth\">CLI setup</a> · <a href=\"/groups\">Groups</a>"
-      : "<a href=\"https://github.com/andysolomon/miniplan#readme\">README</a>"
-  }</p>
+    <p>${homeLinks[pages]}</p>
     <p>Health: <a href="/healthz">/healthz</a></p>
     <p>Public base URL: ${escapeHtml(baseUrl)}</p>
   </main>

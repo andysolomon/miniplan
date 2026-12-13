@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { describe } from "vitest"
-import { isSameOrigin, isTrustedHost } from "../src/http/web.ts"
+import { isSameOrigin, isTrustedHost, onLoopback } from "../src/http/web.ts"
 import { hasTestDatabase } from "./helpers/database.ts"
 import { memoryStorage, page, postUpload, testServer } from "./helpers/server.ts"
 
@@ -225,6 +225,42 @@ describe.skipIf(!hasTestDatabase)("the key page for a Member", () => {
         assert.strictEqual(yield* countKeys, before)
       }))
 
+    it.effect("through a proxy a browser with no session gets 401 and never the owner's keys; a Member's session still works", () =>
+      Effect.gen(function*() {
+        const owners = yield* makeKey("owner tablet")
+        const before = yield* countKeys
+        const proxies: ReadonlyArray<Record<string, string>> = [
+          { "x-forwarded-for": "100.64.0.9" },
+          { "x-forwarded-host": "box.tailnet.ts.net" },
+          { "x-real-ip": "100.64.0.9" },
+          { forwarded: "for=100.64.0.9" }
+        ]
+        for (const proxy of proxies) {
+          const tries = [
+            yield* send("GET", "/cli/auth", proxy),
+            yield* post("/cli/auth/keys", { name: "Evil" }, proxy),
+            yield* post(`/cli/auth/keys/${owners.id}/revoke`, {}, proxy)
+          ]
+          for (const { headers, status, text } of tries) {
+            assert.strictEqual(status, 401, JSON.stringify(proxy))
+            assert.include(text, "Open your invite link")
+            assert.notInclude(text, owners.id)
+            assert.notInclude(text, "pp_")
+            assert.strictEqual(headers["x-frame-options"], "DENY")
+          }
+        }
+        assert.strictEqual(yield* countKeys, before)
+        assert.strictEqual((yield* me(owners.token)).status, 200)
+
+        const proxied = { ...(yield* signIn("Rae")), ...proxies[0] }
+        const raes = yield* makeKey("phone", proxied)
+        assert.notStrictEqual(raes.accountId, "acct_bootstrap")
+        const listed = yield* send("GET", "/cli/auth", proxied)
+        assert.strictEqual(listed.status, 200)
+        assert.include(listed.text, `/cli/auth/keys/${raes.id}/revoke`)
+        assert.notInclude(listed.text, owners.id)
+      }))
+
     it.effect("a cross-site POST with a Member's session is refused and changes nothing", () =>
       Effect.gen(function*() {
         const ann = yield* signIn("Ann")
@@ -329,6 +365,16 @@ unitDescribe("isSameOrigin", () => {
     assert.isFalse(isTrustedHost("box.tail.ts.net:9999", "https://box.tail.ts.net:8477"))
     assert.isFalse(isTrustedHost("127.0.0.1.evil.example", undefined))
     assert.isFalse(isTrustedHost(undefined, undefined))
+  })
+
+  unitIt("onLoopback needs a loopback Host and no sign of a proxy", () => {
+    assert.isTrue(onLoopback({ host: "127.0.0.1:4210" }))
+    assert.isTrue(onLoopback({ host: "localhost:3000", "x-forwarded-proto": "http" }))
+    assert.isFalse(onLoopback({ host: "box.tail.ts.net:8477" }))
+    assert.isFalse(onLoopback({}))
+    for (const header of ["x-forwarded-for", "x-forwarded-host", "x-real-ip", "forwarded"]) {
+      assert.isFalse(onLoopback({ host: "127.0.0.1:4210", [header]: "100.64.0.9" }), header)
+    }
   })
 
   unitIt("refuses another origin, an opaque origin and a cross-site fetch", () => {
