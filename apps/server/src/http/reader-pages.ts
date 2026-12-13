@@ -15,7 +15,7 @@ const styles = `
     .side .name a:hover { text-decoration: underline; }
     .side .name a:first-child { font-weight: 700; }
     .side .name h1 { font-size: 15px; line-height: 20px; font-weight: 500; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .lists { flex: 1; min-height: 0; overflow: auto; padding: 2px; }
+    .lists { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
     .lists h2 { padding: 14px 10px 6px; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: 0; color: var(--dim); }
     .lists li a { display: block; padding: 9px 10px; border-radius: 8px; text-decoration: none; }
     .lists li a:hover { background: var(--surface); }
@@ -42,6 +42,8 @@ const styles = `
     .bar .button { max-width: 260px; }
     .bar .button span { overflow: hidden; text-overflow: ellipsis; }
     .button.quiet { background: var(--surface); border-color: var(--line); color: var(--fg); font-weight: 500; }
+    .action { flex: none; min-width: 0; }
+    .stale:not(:empty) { position: relative; z-index: 2; padding: 8px 12px; background: var(--bg); color: var(--bad); font-size: 14px; font-weight: 500; }
     .none { align-self: center; margin: auto; max-width: 30em; padding: 32px; }
     .none h2 { font-size: 28px; line-height: 34px; letter-spacing: -.03em; }
     .none p { margin-top: 10px; font-size: 16px; line-height: 24px; color: var(--dim); }
@@ -102,25 +104,102 @@ const script = `
         const key = event.key.toLowerCase();
         if (key === "j" || key === "k") document.getElementById(key === "j" ? "later" : "earlier")?.click();
       });
+
+      const part = (id) => document.getElementById(id);
+      let failures = 0;
+      let timer;
+      let asking = false;
+      const say = (text) => { if (part("stale").textContent !== text) part("stale").textContent = text; };
+      const show = (parts) => {
+        const focused = document.activeElement;
+        const held = focused?.id ? "#" + focused.id : focused?.matches("#lists a") ? '#lists a[href="' + focused.getAttribute("href") + '"]' : undefined;
+        for (const id of ["lists", "foot", "action"]) {
+          const fresh = document.createElement("template");
+          fresh.innerHTML = parts[id];
+          if (part(id) && part(id).innerHTML !== fresh.innerHTML) part(id).replaceChildren(fresh.content);
+        }
+        if (all) all.textContent = parts.all;
+        if (held && !focused.isConnected) document.querySelector(held)?.focus({ preventScroll: true });
+      };
+      const ask = async () => {
+        clearTimeout(timer);
+        if (document.hidden || asking) return;
+        asking = true;
+        let ended = false;
+        try {
+          const response = await fetch(reader.dataset.list, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+          ended = response.status === 401;
+          if (!response.ok) throw new Error(String(response.status));
+          const parts = await response.json();
+          if (reader.dataset.first && parts.lists) return location.assign(reader.dataset.first);
+          show(parts);
+          failures = 0;
+          say("");
+        } catch {
+          failures += 1;
+          if (ended) say("This browser is no longer signed in. Reload the page.");
+          else if (failures > 1) say("This list is out of date. Trying again.");
+        } finally {
+          asking = false;
+        }
+        if (!ended) timer = setTimeout(ask, 10000);
+      };
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) ask(); });
+      timer = setTimeout(ask, 10000);
     `
 
-const side = (viewer: Viewer, group: Group, drafts: ReadonlyArray<ReaderDraft>, openId?: string) => {
+const readerFoot = (viewer: Viewer, group: Group, drafts: ReadonlyArray<ReaderDraft>, openId: string | undefined) => {
   const at = drafts.findIndex((draft) => draft.draft_id === openId)
   const step = (id: string, label: string, key: string, draft: ReaderDraft | undefined) =>
     draft === undefined ? "" : `<a id="${id}" href="/groups/${group.slug}/d/${draft.draft_id}">${label} <kbd>${key}</kbd></a>`
-  return `
-    <nav class="side${openId === undefined ? " always" : ""}" aria-label="Drafts in ${escapeHtml(group.name)}">
-      <div class="name"><a href="/groups">Greatplan</a><span class="dim">/</span><h1 title="${escapeHtml(group.name)}">${escapeHtml(group.name)}</h1></div>
-      <div class="lists" id="lists">${readerList(group, drafts, openId)}</div>
-      <div class="foot">${
+  return `${
     openId === undefined
       ? ""
       : step("earlier", "Up", "K", drafts[at - 1]) + step("later", "Down", "J", drafts[at + 1])
   }<a class="last" href="/groups/${group.slug}/people">${
     group.owner_account_id === viewer.accountId ? "People and invites" : "People"
-  }</a></div>
-    </nav>`
+  }</a>`
 }
+
+const readerAction = (group: Group, drafts: ReadonlyArray<ReaderDraft>, openId: string, shownVersion: number) => {
+  const open = drafts.find((draft) => draft.draft_id === openId)
+  const next = nextUnread(drafts, openId)
+  const link = (draft: ReaderDraft, label: string) =>
+    `<a class="button hi" id="next" href="/groups/${group.slug}/d/${draft.draft_id}"><span>${escapeHtml(label)}</span></a>`
+  if (open !== undefined && (open.readVersion ?? 0) < shownVersion) {
+    return `<form method="post" action="/groups/${group.slug}/d/${openId}/read"><input type="hidden" name="version" value="${shownVersion}"><button class="button hi" id="next" type="submit"><span>${
+      next ? `Next: ${escapeHtml(next.title)}` : "Mark as read"
+    }</span></button></form>`
+  }
+  if (open?.unread) return link(open, `Read Version ${open.version_number}`)
+  return next ? link(next, `Next: ${next.title}`) : "<span class=\"dim\" id=\"next\">All read</span>"
+}
+
+const allLabel = (drafts: ReadonlyArray<ReaderDraft>) => `All ${drafts.length}`
+
+export const readerParts = (
+  viewer: Viewer,
+  group: Group,
+  drafts: ReadonlyArray<ReaderDraft>,
+  openId: string | undefined,
+  shownVersion: number
+) => ({
+  lists: readerList(group, drafts, openId),
+  foot: readerFoot(viewer, group, drafts, openId),
+  action: openId === undefined ? "" : readerAction(group, drafts, openId, shownVersion),
+  all: allLabel(drafts)
+})
+
+const side = (viewer: Viewer, group: Group, drafts: ReadonlyArray<ReaderDraft>, openId?: string) => `
+    <nav class="side${openId === undefined ? " always" : ""}" aria-label="Drafts in ${escapeHtml(group.name)}">
+      <div class="name"><a href="/groups">Greatplan</a><span class="dim">/</span><h1 title="${escapeHtml(group.name)}">${
+  escapeHtml(group.name)
+}</h1></div>
+      <div class="lists" id="lists">${readerList(group, drafts, openId)}</div>
+      <div class="foot" id="foot">${readerFoot(viewer, group, drafts, openId)}</div>
+    </nav>`
+
+const staleLine = "<p class=\"stale\" id=\"stale\" role=\"status\"></p>"
 
 export const readerPage = (
   viewer: Viewer,
@@ -128,28 +207,21 @@ export const readerPage = (
   drafts: ReadonlyArray<ReaderDraft>,
   open: ReaderDraft,
   publicUrl: string
-) => {
-  const next = nextUnread(drafts, open.draft_id)
-  const action = open.unread
-    ? `<form method="post" action="/groups/${group.slug}/d/${open.draft_id}/read"><input type="hidden" name="version" value="${open.version_number}"><button class="button hi" id="next" type="submit"><span>${
-      next ? `Next: ${escapeHtml(next.title)}` : "Mark as read"
-    }</span></button></form>`
-    : next
-    ? `<a class="button hi" id="next" href="/groups/${group.slug}/d/${next.draft_id}"><span>Next: ${escapeHtml(next.title)}</span></a>`
-    : `<span class="dim" id="next">All read</span>`
-  return shell(
+) =>
+  shell(
     `${open.title}, ${group.name}`,
     `
-  <div class="reader">${side(viewer, group, drafts, open.draft_id)}
+  <div class="reader" data-list="/groups/${group.slug}/list?open=${open.draft_id}&amp;version=${open.version_number}">${side(viewer, group, drafts, open.draft_id)}
     <main class="stage">
       <div class="sheet"><iframe src="/d/${open.draft_id}/v/${open.version_number}" title="${escapeHtml(open.title)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe></div>
+      ${staleLine}
       <div class="bar">
-        <button class="button quiet all" id="all" type="button" aria-expanded="false">All ${drafts.length}</button>
+        <button class="button quiet all" id="all" type="button" aria-expanded="false">${allLabel(drafts)}</button>
         <a class="said" href="${escapeHtml(publicUrl)}" target="_blank" rel="noopener" title="Open on its own page"><h2>${escapeHtml(open.title)}</h2><p>${
       open.note ? `${escapeHtml(open.note)} · ` : ""
     }Version ${open.version_number}, from ${escapeHtml(personLine(open))}, ${dayOf(open.version_at)}</p></a>
         <button class="button quiet copy" id="copy" type="button" data-link="${escapeHtml(publicUrl)}">Copy link</button>
-        ${action}
+        <div class="action" id="action">${readerAction(group, drafts, open.draft_id, open.version_number)}</div>
       </div>
     </main>
   </div>
@@ -157,15 +229,15 @@ export const readerPage = (
     "",
     styles
   )
-}
 
 const withoutDraft = (viewer: Viewer, group: Group, drafts: ReadonlyArray<ReaderDraft>, words: string) =>
   shell(
     group.name,
     `
-  <div class="reader">${side(viewer, group, drafts)}
-    <main class="stage"><div class="none">${words}</div></main>
-  </div>`,
+  <div class="reader" data-list="/groups/${group.slug}/list"${drafts.length === 0 ? ` data-first="/groups/${group.slug}"` : ""}>${side(viewer, group, drafts)}
+    <main class="stage"><div class="none">${words}</div>${staleLine}</main>
+  </div>
+  <script>${script}</script>`,
     "",
     styles
   )

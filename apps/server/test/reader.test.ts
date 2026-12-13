@@ -168,6 +168,44 @@ describe.skipIf(!hasTestDatabase)("the Reader", () => {
         }
       }))
 
+    it.effect("the list can be asked for again while a Draft stays open", () =>
+      Effect.gen(function*() {
+        const [maya] = yield* group("Live", "Maya")
+        const list = (draft?: string, version = 1) =>
+          send("GET", `/groups/live/list${draft === undefined ? "" : `?open=${draft}&version=${version}`}`, maya).pipe(
+            Effect.map(({ headers, status, text }) => {
+              assert.strictEqual(status, 200)
+              assert.strictEqual(headers["cache-control"], "no-store")
+              return JSON.parse(text) as { lists: string; foot: string; action: string; all: string }
+            })
+          )
+        assert.strictEqual((yield* list()).lists, "")
+
+        const [plan] = yield* shareNew("live", "Plan")
+        assert.include((yield* list(plan)).action, "Mark as read")
+        const [other] = yield* shareNew("live", "Other")
+        const arrived = yield* list(plan)
+        assert.include(arrived.lists, `/groups/live/d/${other}`)
+        assert.include(arrived.lists, "<h2>2 to read</h2>")
+        assert.include(arrived.action, "Next: Other")
+        assert.include(arrived.foot, "id=\"earlier\"")
+        assert.strictEqual(arrived.all, "All 2")
+
+        yield* upload("Plan", plan, "<p>two</p>")
+        assert.include((yield* list(plan)).action, "name=\"version\" value=\"1\"")
+        yield* read("live", plan!, 1, maya)
+        const newer = (yield* list(plan)).action
+        assert.include(newer, "Read Version 2")
+        assert.notInclude(newer, "<form")
+
+        yield* share("live", plan!, "DELETE")
+        const gone = yield* list(plan)
+        assert.notInclude(gone.lists, plan!)
+        assert.notInclude(gone.action, plan!)
+        assert.include(gone.action, "Next: Other")
+        assert.notInclude(JSON.stringify(yield* list("\"><script>x")), "<script")
+      }))
+
     it.effect("only Members of the Group can open or read, and a cross-site POST changes nothing", () =>
       Effect.gen(function*() {
         const [maya] = yield* group("Inside", "Maya")
@@ -178,6 +216,8 @@ describe.skipIf(!hasTestDatabase)("the Reader", () => {
         assert.strictEqual((yield* send("GET", "/groups/inside/people", eve)).status, 404)
         assert.strictEqual((yield* read("inside", plan!, 1, eve)).status, 404)
         const proxied = { "x-forwarded-for": "100.64.0.9" }
+        assert.strictEqual((yield* send("GET", "/groups/inside/list", eve)).status, 404)
+        assert.strictEqual((yield* send("GET", "/groups/inside/list", proxied)).status, 401)
         assert.strictEqual((yield* send("GET", path, proxied)).status, 401)
         assert.strictEqual((yield* read("inside", plan!, 1, proxied)).status, 401)
         assert.strictEqual((yield* read("inside", plan!, 1, { ...maya, origin: "null" })).status, 403)
