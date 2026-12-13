@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
-import { type DefaultTreeAdapterTypes, parse } from "parse5"
+import type { DefaultTreeAdapterTypes } from "parse5"
+import { parseDocument, ParseTooCostly, type ParseWork, workFor } from "./bounded-parse.ts"
 
 type Node = DefaultTreeAdapterTypes.Node
 type Element = DefaultTreeAdapterTypes.Element
@@ -156,8 +157,12 @@ const MAX_PAGE_PATH_LENGTH = 200
 const MAX_PAGE_PATH_SEGMENTS = 6
 
 const MAX_DEPTH = 512
+const TOO_COMPLEX_FIX = "Close the tags you open, nest less deeply, and keep one tag to a few hundred attributes."
 
-export function validateHtml(html: unknown, options: { readonly maxBytes?: number } = {}): HtmlValidation {
+export function validateHtml(
+  html: unknown,
+  options: { readonly maxBytes?: number; readonly work?: ParseWork } = {}
+): HtmlValidation {
   const maxBytes = options.maxBytes ?? Infinity
   const issues = createIssueList()
 
@@ -173,9 +178,16 @@ export function validateHtml(html: unknown, options: { readonly maxBytes?: numbe
 
   let document: Node
   try {
-    document = parse(html, { scriptingEnabled: false, sourceCodeLocationInfo: true })
-  } catch {
-    issues.error("parse-failed", "HTML document could not be parsed.")
+    document = parseDocument(html, options.work ?? workFor(Math.min(bytes, maxBytes)), {
+      scriptingEnabled: false,
+      sourceCodeLocationInfo: true
+    })
+  } catch (error) {
+    if (error instanceof ParseTooCostly) {
+      issues.error("too-complex", "HTML takes too much work to check.", { fix: TOO_COMPLEX_FIX })
+    } else {
+      issues.error("parse-failed", "HTML document could not be parsed.")
+    }
     return result({ issues, title: null, hasScripts: false, bytes, externalImageHosts: [] })
   }
 
@@ -343,8 +355,14 @@ export function validateUpload(
     issues.push(uploadIssue("too-many-pages", `Upload has ${pages.length} pages; the limit is ${maxPages}.`))
   }
 
+  const sizes = (pages as ReadonlyArray<PageInput | null | undefined>).map((page) =>
+    typeof page?.html === "string" ? Buffer.byteLength(page.html, "utf8") : 0
+  )
+  const work = workFor(Math.min(sizes.reduce((sum, bytes) => sum + bytes, 0), maxBytes))
+  let read = 0
+
   const seen = new Set<string>()
-  for (const page of pages as ReadonlyArray<PageInput | null | undefined>) {
+  for (const [index, page] of (pages as ReadonlyArray<PageInput | null | undefined>).entries()) {
     const path = page?.path
     const pathProblem = pagePathProblem(path)
     if (pathProblem !== null) {
@@ -358,7 +376,8 @@ export function validateUpload(
     }
     seen.add(validPath)
 
-    const validation = validateHtml(page?.html)
+    read += sizes[index]!
+    const validation = read > maxBytes ? unchecked(sizes[index]!) : validateHtml(page?.html, { work })
     results.push({ path: validPath, html: page?.html, ...validation })
     issues.push(...validation.issues.map((issue) => (multiPage ? { path: validPath, ...issue } : issue)))
   }
@@ -505,6 +524,10 @@ function result({ bytes, externalImageHosts, hasScripts, issues, title }: {
     bytes,
     stats: { hasInlineScript: hasScripts, externalImageHosts }
   }
+}
+
+function unchecked(bytes: number): HtmlValidation {
+  return result({ issues: createIssueList(), title: null, hasScripts: false, bytes, externalImageHosts: [] })
 }
 
 function isLocalReference(value: string): boolean {

@@ -1,7 +1,8 @@
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { SqlClient } from "effect/sql"
-import { defaultTreeAdapter, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes, parse, type TreeAdapter } from "parse5"
+import { defaultTreeAdapter, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes, type TreeAdapter } from "parse5"
+import { parseDocument, ParseTooCostly, workFor } from "../policy/bounded-parse.ts"
 import { DraftStorage } from "../storage/DraftStorage.ts"
 
 type Node = DefaultTreeAdapterTypes.Node
@@ -104,6 +105,7 @@ class Vocabulary {
   readonly texts: Array<string> = []
   readonly content: Array<boolean> = []
   readonly parsing = { left: maxParseSteps }
+  readonly parserWork = workFor(maxCompareBytes)
   readonly comparing = { left: maxCompareSteps }
   words = 0
   blocks = 0
@@ -177,7 +179,7 @@ const parsePage = (html: string, vocabulary: Vocabulary) => {
       depth--
     }
   }
-  return parse(html, { treeAdapter })
+  return parseDocument(html, vocabulary.parserWork, { treeAdapter })
 }
 
 const isElement = (node: Node): node is Element => "tagName" in node
@@ -772,7 +774,7 @@ export const compareVersions = (before: ReadonlyArray<PageHtml>, after: Readonly
       if (changes.length) pages.push({ path: page.path, state: "changed", changes })
     }
   } catch (error) {
-    if (error instanceof TooLarge) return { _tag: "too-large" }
+    if (error instanceof TooLarge || error instanceof ParseTooCostly) return { _tag: "too-large" }
     throw error
   }
   for (const { path } of changedBefore) {

@@ -152,6 +152,21 @@ describe.skipIf(!hasTestDatabase)("multi-page Drafts", () => {
         assert.strictEqual(fifty.body.pages.length, 50)
       }))
 
+    it.effect("a Page that takes too much work to check is refused with 422, and the next upload is served", () =>
+      Effect.gen(function*() {
+        const attributes = Array.from({ length: 100_000 }, (_, at) => `a${at}`).join(" ")
+        const files = [
+          { path: "index.html", html: page("Report") },
+          { path: "wide.html", html: `<title>Wide</title><div ${attributes}>` }
+        ]
+        const started = performance.now()
+        const { body, status } = yield* upload({ files })
+        assert.isBelow(performance.now() - started, 3000)
+        assert.strictEqual(status, 422)
+        assert.deepStrictEqual(body.issues.map((issue: any) => [issue.path, issue.code]), [["wide.html", "too-complex"]])
+        assert.strictEqual((yield* upload({ files: files.slice(0, 1) })).status, 201)
+      }))
+
     it.effect("Pages over the combined HTML limit are refused with 422, though each is under it", () =>
       Effect.gen(function*() {
         const filler = "x".repeat(2.5 * 1024 * 1024)

@@ -300,3 +300,86 @@ describe("HTML Policy: whole Uploads", () => {
     assert.strictEqual(result.ok, true)
   })
 })
+
+describe("HTML Policy: an Upload that takes too much work to check", () => {
+  const limit = 4 * 1024 * 1024
+  const distinct = (count: number) => Array.from({ length: count }, (_, at) => `<b x=${at}>`).join("")
+  const hostile: Record<string, string> = {
+    "deep nesting": "<div>".repeat(60_000),
+    "deeply nested list items": "<ul><li>".repeat(30_000),
+    "nesting inside a template": `<template>${"<div>".repeat(60_000)}`,
+    "one tag with 100,000 attributes": `<div ${Array.from({ length: 100_000 }, (_, at) => `a${at}`).join(" ")}>`,
+    "formatting tags that are never closed": distinct(30_000),
+    "open formatting tags repeated in every paragraph": `${distinct(500)}${"<p>x".repeat(100_000)}`,
+    "void tags under deep nesting": `${"<span>".repeat(500)}${"<hr>".repeat(900_000)}`,
+    "end tags that match nothing under deep nesting": `${"<span>".repeat(500)}${"</q>".repeat(900_000)}`,
+    "text in a table under deep nesting": `<table>${"<span>".repeat(500)}${"a ".repeat(1_500_000)}`
+  }
+
+  for (const [name, html] of Object.entries(hostile)) {
+    it(`refuses ${name} with too-complex, within 3 seconds`, { timeout: 30_000 }, () => {
+      assert.isAtMost(Buffer.byteLength(html), limit)
+      const started = performance.now()
+      const result = validateUpload([{ path: "index.html", html }], { maxBytes: limit })
+      assert.isBelow(performance.now() - started, 3000)
+      assert.strictEqual(result.ok, false)
+      assert.deepStrictEqual(result.issues, [{
+        level: "error",
+        code: "too-complex",
+        message: "HTML takes too much work to check.",
+        fix: "Close the tags you open, nest less deeply, and keep one tag to a few hundred attributes.",
+        count: 1
+      }])
+    })
+  }
+
+  it("accepts a dense table, plain prose and an inline chart at the byte limit", { timeout: 60_000 }, () => {
+    const fill = (around: (inner: string) => string, part: string) =>
+      around(part.repeat(Math.floor((limit - 1024) / part.length)))
+    const ordinary: Record<string, string> = {
+      "a dense table": fill(
+        (rows) => page({ body: `<main><section><div><table><tbody>${rows}</tbody></table></div></section></main>` }),
+        `<tr>${"<td>12</td>".repeat(10)}</tr>`
+      ),
+      "plain prose": fill(
+        (sections) => page({ body: `<main><article>${sections}</article></main>` }),
+        "<section><h2>Heading</h2><p>Some <strong>words</strong> and a <a href=\"https://example.com/a\">link</a>.</p><ul><li>One</li><li>Two</li></ul></section>"
+      ),
+      "an inline chart": fill(
+        (marks) => page({ body: `<figure><svg viewBox="0 0 9 9">${"<g>".repeat(12)}${marks}${"</g>".repeat(12)}</svg></figure>` }),
+        "<rect x=\"1\" y=\"2\" width=\"3\" height=\"4\"/>"
+      )
+    }
+    for (const [name, html] of Object.entries(ordinary)) {
+      const result = validateUpload([{ path: "index.html", html }], { maxBytes: limit })
+      assert.deepStrictEqual(result.issues.map((issue) => issue.code), [], name)
+      assert.strictEqual(result.title, "Fixture", name)
+    }
+  })
+
+  it("still names nesting over 512 levels too-deep when the work is small", () => {
+    assert.deepStrictEqual(issuesOf(page({ body: "<div>".repeat(600) })).map((issue) => issue.code), ["too-deep"])
+  })
+
+  it("gives the Pages of one Upload one budget between them", () => {
+    const deep = "<div>".repeat(1500)
+    const alone = validateUpload([{ path: "index.html", html: deep }], { maxBytes: limit })
+    assert.notInclude(alone.issues.map((issue) => issue.code), "too-complex")
+
+    const pages = Array.from({ length: 41 }, (_, at) => ({ path: at ? `p${at}.html` : "index.html", html: deep }))
+    const together = validateUpload(pages, { maxBytes: limit })
+    assert.include(together.issues.map((issue) => issue.code), "too-complex")
+    assert.notInclude(together.issues.filter((issue) => issue.path === "index.html").map((issue) => issue.code), "too-complex")
+  })
+
+  it("does not read Pages past the byte limit: they add only too-large", () => {
+    const result = validateUpload([
+      { path: "index.html", html: page({ body: "x".repeat(600) }) },
+      { path: "late.html", html: page({ body: `<iframe></iframe>${"x".repeat(600)}` }) },
+      { path: "hostile.html", html: "<div>".repeat(60_000) }
+    ], { maxBytes: 1024 })
+    assert.deepStrictEqual(result.issues.map((issue) => [issue.path, issue.code]), [[undefined, "too-large"]])
+    assert.strictEqual(result.pages.length, 3)
+    assert.strictEqual(result.totalBytes, result.pages.reduce((sum, { bytes }) => sum + bytes, 0))
+  })
+})

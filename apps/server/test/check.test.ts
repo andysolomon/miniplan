@@ -142,6 +142,22 @@ describe.skipIf(!hasTestDatabase)("POST /api/check", () => {
         }])
       }))
 
+    it.effect("a small page that takes too much work to check is refused with a too-complex Issue", () =>
+      Effect.gen(function*() {
+        const started = performance.now()
+        const { body, status } = yield* check({ html: `<title>t</title>${"<div>".repeat(60_000)}` })
+        assert.isBelow(performance.now() - started, 3000)
+        assert.strictEqual(status, 200)
+        assert.strictEqual(body.ok, false)
+        assert.deepStrictEqual(body.issues, [{
+          level: "error",
+          code: "too-complex",
+          message: "HTML takes too much work to check.",
+          fix: "Close the tags you open, nest less deeply, and keep one tag to a few hundred attributes.",
+          count: 1
+        }])
+      }))
+
     it.effect("a body over the read limit (6 x 4 MiB + 1 MiB) is refused with 413 before it is parsed", () =>
       Effect.gen(function*() {
         const error = "Upload is over the 4 MiB HTML limit for this account."
