@@ -115,7 +115,17 @@ http://127.0.0.1:4210/groups is Greatplan: make a Group there, then make an invi
 
 Invite links use `POSTPLAN_PUBLIC_BASE_URL` when it is set, so set it before you invite someone on another machine (see `tailscale serve` below). On that address `/groups` asks for a session: only a browser on the machine itself, with no session, acts as the owner. **The dashboard and the key page do not ask.** Anyone who can reach the server on your tailnet can open those as you, Members included, so invite only people you trust with that.
 
-The `keyPage` switch turns Groups on and off too.
+Share a Draft with a Group from the CLI, with a key of the Account that owns the Draft:
+
+```sh
+node packages/cli/dist/main.js groups
+node packages/cli/dist/main.js share <draft> --group "Checkout" --note "Ready to read"
+node packages/cli/dist/main.js unshare <draft> --group "Checkout"
+```
+
+Sharing it again changes the note. The Group's page lists its Drafts, newest first, and drops one that is deleted or disabled. Sharing does not change who can open a Draft: it stays public to anyone with its link.
+
+The `keyPage` switch turns the Group pages on and off too.
 
 ## Point the Postplan CLI at miniplan
 

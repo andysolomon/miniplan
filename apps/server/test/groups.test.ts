@@ -4,13 +4,14 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer } from "effe
 import { SqlClient } from "effect/sql"
 import { request as httpRequest } from "node:http"
 import { describe } from "vitest"
+import { mintApiKey } from "../src/domain/api-keys.ts"
 import { groupSlug } from "../src/domain/groups.ts"
 import { hasTestDatabase } from "./helpers/database.ts"
-import { memoryStorage, testServer } from "./helpers/server.ts"
+import { memoryStorage, page, postUpload, testServer } from "./helpers/server.ts"
 
 const publicHost = "plans.example.test"
 
-const { layer: TestServer } = testServer(memoryStorage().layer, {
+const { bootstrapKey, layer: TestServer } = testServer(memoryStorage().layer, {
   MINIPLAN_KEY_PAGE: "open",
   POSTPLAN_PUBLIC_BASE_URL: `https://${publicHost}`
 })
@@ -53,6 +54,37 @@ const invite = (slug: string, name: string) =>
   send("POST", `/groups/${slug}/invites`, { form: { name } }).pipe(
     Effect.map(({ text }) => text.match(/<code id="link">https:\/\/plans\.example\.test(\/join\/[A-Za-z0-9_-]{43})<\/code>/)![1]!)
   )
+
+const api = (method: "GET" | "POST" | "DELETE", path: string, key: string | undefined, body?: unknown) =>
+  Effect.gen(function*() {
+    const response = yield* HttpClient.execute(
+      HttpClientRequest.make(method)(path).pipe(
+        key === undefined ? (self) => self : HttpClientRequest.bearerToken(key),
+        body === undefined ? (self) => self : HttpClientRequest.bodyText(JSON.stringify(body), "application/json")
+      )
+    )
+    return { status: response.status, body: (yield* response.json) as Record<string, any> }
+  })
+
+const share = (group: string, draft: unknown, note?: unknown, key = bootstrapKey) =>
+  api("POST", `/api/groups/${encodeURIComponent(group)}/drafts`, key, { draft, note })
+
+const unshare = (group: string, draft: string, key = bootstrapKey) =>
+  api("DELETE", `/api/groups/${encodeURIComponent(group)}/drafts/${draft}`, key)
+
+const upload = (title: string, key = bootstrapKey) =>
+  postUpload({ html: page(title) }, key).pipe(Effect.map(({ body }) => body.draftId as string))
+
+const groupText = (slug: string) => send("GET", `/groups/${slug}`).pipe(Effect.map(({ text }) => text))
+
+const memberKey = (memberName: string) =>
+  Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    const [member] = yield* sql<{ readonly account_id: string }>`
+      SELECT account_id FROM group_members WHERE name = ${memberName}
+    `
+    return (yield* mintApiKey(member!.account_id, `${memberName}'s agent`)).token
+  })
 
 const cookieFrom = (headers: Record<string, string | undefined>) => (headers["set-cookie"] ?? "").split(";")[0]!
 
@@ -258,6 +290,186 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         assert.strictEqual(long.status, 303)
         const [row] = yield* sql<{ n: number }>`SELECT max(length(name))::int AS n FROM group_members`
         assert.strictEqual(row!.n, 60)
+      }))
+
+    it.effect("sharing a Draft lists it, and sharing it again changes the note and nothing else", () =>
+      Effect.gen(function*() {
+        const sql = yield* SqlClient.SqlClient
+        yield* makeGroup("Share Team")
+        const empty = yield* groupText("share-team")
+        assert.include(empty, "No Drafts are shared here yet.")
+        assert.include(empty, "miniplan share &lt;draft&gt; --group share-team")
+
+        const draftId = yield* upload("Launch plan")
+        const shared = yield* share("SHARE team", draftId.toUpperCase(), "  Read\n this \u0000 first ")
+        assert.deepStrictEqual(shared, {
+          status: 200,
+          body: {
+            ok: true,
+            group: { slug: "share-team", name: "Share Team" },
+            draft: { draftId, title: "Launch plan" },
+            groupUrl: `https://${publicHost}/groups/share-team`
+          }
+        })
+        const rows = sql<{ note: string | null; shared_at: Date }>`SELECT note, shared_at FROM group_drafts WHERE draft_id = ${draftId}`
+        const [first] = yield* rows
+        assert.strictEqual(first!.note, "Read this first")
+        const listed = yield* groupText("share-team")
+        assert.notInclude(listed, "No Drafts are shared here yet.")
+        assert.include(listed, `<a href="/d/${draftId}">Launch plan</a>`)
+        assert.include(listed, "<p>Read this first</p>")
+        assert.match(listed, /Shared by Sam\. Version 1, \d+ [A-Z][a-z]+, by Bootstrap API Key/)
+
+        assert.strictEqual((yield* share("share-team", draftId)).status, 200)
+        assert.deepStrictEqual(yield* rows, [first!])
+        assert.strictEqual((yield* share("share-team", draftId, "Now final")).status, 200)
+        assert.deepStrictEqual(yield* rows, [{ note: "Now final", shared_at: first!.shared_at }])
+        assert.strictEqual((yield* groupText("share-team")).split("Launch plan").length, 2)
+        assert.strictEqual((yield* share("share-team", draftId, "")).status, 200)
+        assert.deepStrictEqual(yield* rows, [{ note: null, shared_at: first!.shared_at }])
+      }))
+
+    it.effect("a Draft can be shared by its Slug, and unsharing takes it out of one Group only", () =>
+      Effect.gen(function*() {
+        const sql = yield* SqlClient.SqlClient
+        yield* makeGroup("Here")
+        yield* makeGroup("There")
+        const draftId = yield* upload("Both")
+        yield* sql`UPDATE drafts SET slug = 'both-plan' WHERE id = ${draftId}`
+        assert.strictEqual((yield* share("here", "both-plan")).body.draft.draftId, draftId)
+        assert.strictEqual((yield* share("there", draftId)).status, 200)
+        assert.include(yield* groupText("here"), "href=\"/d/both-plan\"")
+        assert.deepStrictEqual(yield* unshare("Here", "BOTH-PLAN"), { status: 200, body: { ok: true } })
+        assert.include(yield* groupText("here"), "No Drafts are shared here yet.")
+        assert.include(yield* groupText("there"), "href=\"/d/both-plan\"")
+        assert.strictEqual((yield* unshare("here", draftId)).status, 200)
+      }))
+
+    it.effect("a Group is found by its name whatever the name holds, unless two Groups share that name", () =>
+      Effect.gen(function*() {
+        const draftId = yield* upload("Names")
+        const long = "決済チーム".repeat(12)
+        for (const name of ["Web / Mobile 100%", "Équipe Où", long]) {
+          assert.strictEqual((yield* makeGroup(name)).status, 303)
+          assert.strictEqual((yield* share(name.toUpperCase(), draftId)).body.group?.name, name)
+          assert.strictEqual((yield* unshare(name, draftId)).status, 200)
+        }
+        const twin = (yield* makeGroup("双子")).headers["location"]!.slice("/groups/".length)
+        yield* makeGroup("双子")
+        assert.strictEqual((yield* share("双子", draftId)).status, 404)
+        assert.strictEqual((yield* share(twin, draftId)).body.group.slug, twin)
+      }))
+
+    it.effect("only a Member who owns the Draft can share or unshare it, and 404 does not say why", () =>
+      Effect.gen(function*() {
+        yield* makeGroup("Guarded")
+        yield* makeGroup("Elsewhere")
+        yield* join(yield* invite("guarded", "Ola"), "Ola")
+        const ola = yield* memberKey("Ola")
+        const samDraft = yield* upload("Sam's")
+        const olaDraft = yield* upload("Ola's", ola)
+        assert.strictEqual((yield* share("guarded", samDraft, "Sam's note")).status, 200)
+
+        const refusal = { status: 404, body: { ok: false, error: "Draft or Group not found." } }
+        for (
+          const [group, draft, key] of [
+            ["guarded", samDraft, ola],
+            ["guarded", olaDraft, bootstrapKey],
+            ["elsewhere", olaDraft, ola],
+            ["no-such-group", samDraft, bootstrapKey],
+            ["guarded", "nosuchdraft0", bootstrapKey]
+          ] as const
+        ) {
+          assert.deepStrictEqual(yield* share(group, draft, "taken over", key), refusal)
+          assert.deepStrictEqual(yield* unshare(group, draft, key), refusal)
+        }
+        const text = yield* groupText("guarded")
+        assert.include(text, "Sam's note")
+        assert.notInclude(text, "Ola's")
+
+        assert.strictEqual((yield* share("guarded", olaDraft, undefined, ola)).status, 200)
+        assert.match(yield* groupText("guarded"), /Shared by Ola\. Version 1, .+, by Ola's agent/)
+        assert.deepStrictEqual((yield* api("GET", "/api/groups", ola)).body, { groups: [{ slug: "guarded", name: "Guarded" }] })
+        const owned = (yield* api("GET", "/api/groups", bootstrapKey)).body.groups as ReadonlyArray<{ slug: string }>
+        assert.includeMembers(owned.map(({ slug }) => slug), ["elsewhere", "guarded"])
+      }))
+
+    it.effect("a missing or wrong key is 401 on every Group route", () =>
+      Effect.gen(function*() {
+        for (const key of [undefined, "pp_wrong"]) {
+          for (
+            const [method, path] of [
+              ["GET", "/api/groups"],
+              ["POST", "/api/groups/x/drafts"],
+              ["DELETE", "/api/groups/x/drafts/y"]
+            ] as const
+          ) {
+            assert.deepStrictEqual(yield* api(method, path, key), {
+              status: 401,
+              body: { ok: false, error: "Missing or invalid API key." }
+            })
+          }
+        }
+      }))
+
+    it.effect("a note has at most 200 characters, and a request without a Draft is 400", () =>
+      Effect.gen(function*() {
+        yield* makeGroup("Notes")
+        const draftId = yield* upload("Noted")
+        assert.deepStrictEqual(yield* share("notes", draftId, "x".repeat(201)), {
+          status: 400,
+          body: { ok: false, error: "A note is at most 200 characters." }
+        })
+        assert.include(yield* groupText("notes"), "No Drafts are shared here yet.")
+        assert.strictEqual((yield* share("notes", draftId, "🎉".repeat(200))).status, 200)
+        assert.strictEqual((yield* share("notes", draftId, 7)).status, 400)
+        for (const draft of [undefined, "", 7]) assert.strictEqual((yield* share("notes", draft)).status, 400)
+        assert.strictEqual((yield* api("POST", "/api/groups/notes/drafts", bootstrapKey)).status, 400)
+        assert.include(yield* groupText("notes"), "🎉".repeat(200))
+      }))
+
+    it.effect("a deleted or disabled Draft leaves the list, and cannot be shared again", () =>
+      Effect.gen(function*() {
+        yield* makeGroup("Leavers")
+        const [kept, deleted, disabled] = yield* Effect.all([upload("Kept"), upload("Deleted one"), upload("Disabled one")])
+        for (const draft of [kept, deleted, disabled]) assert.strictEqual((yield* share("leavers", draft)).status, 200)
+        assert.strictEqual((yield* api("DELETE", `/api/drafts/${deleted}`, bootstrapKey)).status, 200)
+        assert.strictEqual((yield* api("POST", `/api/drafts/${disabled}/disable`, bootstrapKey, {})).status, 200)
+        const text = yield* groupText("leavers")
+        assert.include(text, "Kept")
+        assert.notInclude(text, "Deleted one")
+        assert.notInclude(text, "Disabled one")
+        for (const draft of [deleted, disabled]) assert.strictEqual((yield* share("leavers", draft)).status, 404)
+      }))
+
+    it.effect("the newest Version or share comes first", () =>
+      Effect.gen(function*() {
+        yield* makeGroup("Order")
+        const older = yield* upload("Alpha")
+        const newer = yield* upload("Beta")
+        yield* share("order", older)
+        yield* share("order", newer)
+        const titles = groupText("order").pipe(Effect.map((text) => text.match(/Alpha 2|Alpha|Beta/g)))
+        assert.deepStrictEqual(yield* titles, ["Beta", "Alpha"])
+        yield* postUpload({ html: page("Alpha 2"), draftId: older }, bootstrapKey)
+        assert.deepStrictEqual(yield* titles, ["Alpha 2", "Beta"])
+        assert.include(yield* groupText("order"), "Version 2, ")
+      }))
+
+    it.effect("titles, notes, names and key names are escaped on the page", () =>
+      Effect.gen(function*() {
+        const sql = yield* SqlClient.SqlClient
+        yield* makeGroup("Escapes", "<u>Sam</u>")
+        const { token } = yield* mintApiKey("acct_bootstrap", "<s>key</s>")
+        const draftId = yield* upload("Plain", token)
+        yield* sql`UPDATE drafts SET title = '<img src=x onerror=1>' WHERE id = ${draftId}`
+        yield* share("escapes", draftId, "<script>alert(\"1\")</script>")
+        const text = yield* groupText("escapes")
+        assert.include(text, "&lt;img src=x onerror=1&gt;")
+        assert.include(text, "&lt;script&gt;alert(&quot;1&quot;)&lt;/script&gt;")
+        assert.include(text, "Shared by &lt;u&gt;Sam&lt;/u&gt;.")
+        assert.include(text, "by &lt;s&gt;key&lt;/s&gt;")
+        for (const raw of ["<img", "<script>alert", "<u>", "<s>"]) assert.notInclude(text, raw)
       }))
   })
 })
