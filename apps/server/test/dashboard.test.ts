@@ -85,6 +85,36 @@ describe.skipIf(!hasTestDatabase)("the dashboard, switched on", () => {
         assert.notInclude(headings(yield* dashboard), "Favorites")
       }))
 
+    it.effect("through a proxy every dashboard route answers 403, changes nothing, and the home page drops the link", () =>
+      Effect.gen(function*() {
+        const id = yield* upload({ html: page("Private title") })
+        const proxies: ReadonlyArray<Record<string, string>> = [
+          { "x-forwarded-for": "100.64.0.9" },
+          { "x-forwarded-host": "box.tailnet.ts.net" },
+          { "x-real-ip": "100.64.0.9" },
+          { forwarded: "for=100.64.0.9" }
+        ]
+        for (const headers of proxies) {
+          const tries = [
+            yield* send("GET", "/dashboard", headers),
+            yield* send("GET", `/dashboard/drafts/${id}`, headers),
+            yield* send("POST", `/dashboard/drafts/${id}/favorite`, headers),
+            yield* send("POST", `/dashboard/drafts/${id}/unfavorite`, headers)
+          ]
+          for (const { headers: sent, status, text } of tries) {
+            assert.strictEqual(status, 403, JSON.stringify(headers))
+            assert.include(text, "Only on the machine itself")
+            assert.notInclude(text, "Private title")
+            assert.strictEqual(sent["x-frame-options"], "DENY")
+          }
+          const home = (yield* send("GET", "/", headers)).text
+          assert.notInclude(home, "/dashboard")
+          assert.include(home, "<a href=\"/groups\">Groups</a> · <a href=\"/cli/auth\">CLI setup</a>")
+        }
+        assert.notInclude(headings(yield* dashboard), "Favorites")
+        assert.include(yield* dashboard, "Private title")
+      }))
+
     it.effect("Details lists every Version, newest first", () =>
       Effect.gen(function*() {
         const id = yield* upload({ html: page("One"), description: "Described" })

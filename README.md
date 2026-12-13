@@ -107,13 +107,13 @@ Without `--api-url` it talks to `http://127.0.0.1:4210`. Pass `--api-url https:/
 
 ## The dashboard
 
-http://127.0.0.1:4210/dashboard, "My drafts", lists the Bootstrap Account's Drafts by repository, with Favorites first. Open a Draft from its title, mark it as a Favorite with the star, and see its Versions under Details. It has no sign-in: the same `keyPage` switch and host rules as the key page apply, so anyone on your tailnet who can reach it can see every Draft's title and link, and change Favorites.
+http://127.0.0.1:4210/dashboard, "My drafts", lists the Bootstrap Account's Drafts by repository, with Favorites first. Open a Draft from its title, mark it as a Favorite with the star, and see its Versions under Details. It has no sign-in and opens only in a browser on the machine itself: a request that came through a proxy, such as `tailscale serve`, gets 403 "Only on the machine itself". The same `keyPage` switch as the key page applies.
 
 ## Groups
 
 http://127.0.0.1:4210/groups is Greatplan: make a Group there, then make an invite link for each person. A link works once, for 7 days. Whoever opens it gives a name, becomes a Member with an Account of their own, and stays signed in on that browser for a year. A lost browser needs a new invite, which makes a new Account.
 
-Invite links use `POSTPLAN_PUBLIC_BASE_URL` when it is set, so set it before you invite someone on another machine (see `tailscale serve` below). On that address `/groups` asks for a session: only a browser on the machine itself, with no session, acts as the owner. **The dashboard never asks, and the key page does not ask a browser without a session.** Anyone who can reach the server on your tailnet can open the dashboard as you, Members included, and can open the key page as you from a browser that is not signed in. So invite only people you trust with that.
+Invite links use `POSTPLAN_PUBLIC_BASE_URL` when it is set, so set it before you invite someone on another machine (see `tailscale serve` below). On that address `/groups` and the key page ask for a session, and the dashboard does not open at all: only a browser on the machine itself, with no session, acts as the owner. The server counts a request as from the machine itself when its `Host` is loopback and it has none of `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP` and `Forwarded`. `tailscale serve` adds them. **A proxy that adds none of them, such as nginx with its defaults, makes every visitor the owner**, so do not put one in front.
 
 Share a Draft with a Group from the CLI, with a key of the Account that owns the Draft:
 
@@ -135,7 +135,7 @@ The `keyPage` switch turns the Group pages on and off too.
 
 The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.
 
-Get a key from the "Connect your CLI" page at http://127.0.0.1:4210/cli/auth: press "Generate a new API key" and copy it. Give the key a name of up to 60 characters, such as "builder", or leave the name empty to get `CLI · <date>`. Revoke keys on the same page. For a Member whose browser is signed in through an Invite, the page makes, lists and revokes the API Keys of their own Account only. A session that is expired or unknown gets "Open your invite link". Without a session the page acts as the Bootstrap Account, so anyone who can reach it can make a key for that Account. It is switched on with `keyPage: true` in `infra/app.config.ts`, and only while `publish` is `"none"`: then it is reachable on loopback, and on your tailnet if you set up `tailscale serve` as below. It answers only on loopback and the `POSTPLAN_PUBLIC_BASE_URL` host, and refuses cross-site requests.
+Get a key from the "Connect your CLI" page at http://127.0.0.1:4210/cli/auth: press "Generate a new API key" and copy it. Give the key a name of up to 60 characters, such as "builder", or leave the name empty to get `CLI · <date>`. Revoke keys on the same page. For a Member whose browser is signed in through an Invite, the page makes, lists and revokes the API Keys of their own Account only. A session that is expired or unknown gets "Open your invite link". Without a session the page acts as the Bootstrap Account on the machine itself only; through a proxy it answers "Open your invite link". It is switched on with `keyPage: true` in `infra/app.config.ts`, and only while `publish` is `"none"`: then it is reachable on loopback, and on your tailnet if you set up `tailscale serve` as below. It answers only on loopback and the `POSTPLAN_PUBLIC_BASE_URL` host, and refuses cross-site requests.
 
 Or mint one with the Bootstrap Key from `.env`:
 

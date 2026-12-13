@@ -15,7 +15,7 @@ import {
 } from "../domain/api-keys.ts"
 import { accountDraftWithVersions, listAccountDrafts, setDraftFavorite } from "../domain/drafts.ts"
 import { getDraftPublicUrl, getRequestBaseUrl } from "../domain/public-url.ts"
-import { signInPage } from "./group-pages.ts"
+import { ownerOnlyPage, signInPage } from "./group-pages.ts"
 import { htmlType, notFound } from "./serve.ts"
 import { sessionOf } from "./session.ts"
 import {
@@ -75,6 +75,13 @@ export const isTrustedHost = (host: string | undefined, configuredBase: string |
   return configuredBase !== undefined && name === hostOf(configuredBase)
 }
 
+export const onLoopback = (headers: Readonly<Record<string, string | undefined>>): boolean =>
+  isTrustedHost(headers["host"], undefined) &&
+  headers["x-forwarded-for"] === undefined &&
+  headers["x-forwarded-host"] === undefined &&
+  headers["x-real-ip"] === undefined &&
+  headers["forwarded"] === undefined
+
 export const isSameOrigin = (
   headers: Readonly<Record<string, string | undefined>>,
   configuredBase: string | undefined
@@ -97,6 +104,8 @@ export const html = (body: string) => HttpServerResponse.text(body, { contentTyp
 export const serverError = HttpServerResponse.text("Internal server error.", { status: 500 })
 
 const signInNeeded = HttpServerResponse.setStatus(html(signInPage), 401)
+
+const ownerOnly = HttpServerResponse.setStatus(html(ownerOnlyPage), 403)
 
 const maxKeyFormBytes = 8 * 1024
 
@@ -128,8 +137,17 @@ export const WebRoutes = HttpRouter.use(
     ) => check(request.headers, configuredBase) ? internal(handle) : Effect.succeed(noFraming(forbidden))
     const trustedHost = (headers: Readonly<Record<string, string | undefined>>, base: string | undefined) =>
       isTrustedHost(headers["host"], base)
+    const ownerPage = <E, R>(
+      request: HttpServerRequest.HttpServerRequest,
+      check: (headers: Readonly<Record<string, string | undefined>>, base: string | undefined) => boolean,
+      handle: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) => guarded(request, check, onLoopback(request.headers) ? handle : Effect.succeed(ownerOnly))
 
-    yield* router.add("GET", "/", (request) => Effect.succeed(html(homePage(baseUrlOf(request), pagesOpen))))
+    yield* router.add("GET", "/", (request) =>
+      Effect.succeed(html(homePage(
+        baseUrlOf(request),
+        !pagesOpen ? "closed" : onLoopback(request.headers) ? "owner" : "visitor"
+      ))))
 
     for (const [method, path] of webRoutes) {
       if (pagesOpen && ownerPageRoutes.some(([m, p]) => m === method && p === path)) continue
@@ -141,7 +159,7 @@ export const WebRoutes = HttpRouter.use(
         getDraftPublicUrl(ref, { publicBaseUrl: configuredBase, requestBaseUrl: getRequestBaseUrl(request.headers) })
 
       yield* router.add("GET", "/dashboard", (request) =>
-        guarded(
+        ownerPage(
           request,
           trustedHost,
           Effect.all([accountName(bootstrapAccountId), listAccountDrafts(bootstrapAccountId)]).pipe(
@@ -156,7 +174,7 @@ export const WebRoutes = HttpRouter.use(
         ))
 
       yield* router.add("GET", "/dashboard/drafts/:draftId", (request) =>
-        guarded(
+        ownerPage(
           request,
           trustedHost,
           Effect.gen(function*() {
@@ -178,7 +196,7 @@ export const WebRoutes = HttpRouter.use(
 
       for (const [action, favorite] of [["favorite", true], ["unfavorite", false]] as const) {
         yield* router.add("POST", `/dashboard/drafts/:draftId/${action}`, (request) =>
-          guarded(
+          ownerPage(
             request,
             isSameOrigin,
             Effect.gen(function*() {
@@ -195,6 +213,7 @@ export const WebRoutes = HttpRouter.use(
       ) =>
         Effect.gen(function*() {
           const session = yield* sessionOf(request)
+          if (session === undefined && !onLoopback(request.headers)) return signInNeeded
           const accountId = session === undefined ? bootstrapAccountId : session.accountId
           if (accountId === undefined) return signInNeeded
           return yield* handle(accountId, { name: yield* accountName(accountId), isMember: session !== undefined })

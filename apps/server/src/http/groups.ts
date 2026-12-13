@@ -35,7 +35,7 @@ import {
 } from "./group-pages.ts"
 import { draftGonePage, emptyReaderPage, readerPage, readerParts, type ReaderView } from "./reader-pages.ts"
 import { sessionCookie, sessionOf } from "./session.ts"
-import { forbidden, html, isSameOrigin, isTrustedHost, serverError, unavailable } from "./web.ts"
+import { forbidden, html, isSameOrigin, isTrustedHost, onLoopback, serverError, unavailable } from "./web.ts"
 
 type Request = HttpServerRequest.HttpServerRequest
 type OpenGroup = NonNullable<Effect.Success<ReturnType<typeof groupForMember>>>
@@ -77,15 +77,10 @@ const readForm = (request: Request) =>
 const nameFrom = (form: URLSearchParams, field: string) =>
   cleanText(form.get(field)?.replace(/\s+/g, " "), maxNameLength)
 
-const onLoopback = (request: Request) =>
-  isTrustedHost(request.headers["host"], undefined) &&
-  request.headers["x-forwarded-for"] === undefined &&
-  request.headers["x-forwarded-host"] === undefined
-
 export const viewerOf = Effect.fn("viewerOf")(function*(request: Request) {
   const accountId = (yield* sessionOf(request))?.accountId
   if (accountId !== undefined) return { accountId, signedIn: true } satisfies Viewer
-  if (onLoopback(request)) return { accountId: bootstrapAccountId, signedIn: false } satisfies Viewer
+  if (onLoopback(request.headers)) return { accountId: bootstrapAccountId, signedIn: false } satisfies Viewer
   return undefined
 })
 
