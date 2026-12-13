@@ -125,7 +125,7 @@ node packages/cli/dist/main.js unshare <draft> --group "Checkout"
 
 Sharing it again changes the note. A Draft that is deleted or disabled leaves the Group.
 
-A Group opens on the first Draft you have not read. The button under it marks that Version as read and goes to the next one; J and K move through the list without marking anything. They do nothing while the focus is inside the Draft. A new Version makes the Draft unread again. People and invites are at `/groups/<group>/people`. The Draft is framed and cannot reach the page around it, so a link inside it to another site may not open there: select the Draft's title to open it on its own page.
+A Group opens on the first Draft you have not read. The button under it marks that Version as read and goes to the next one; J and K move through the list without marking anything. They do nothing while the focus is inside the Draft. A new Version makes the Draft unread again. The list asks the server for changes every 10 seconds while the tab is in front, and the Draft you are reading stays where it is. People and invites are at `/groups/<group>/people`. The Draft is framed and cannot reach the page around it, so a link inside it to another site may not open there: select the Draft's title to open it on its own page.
 
 Sharing does not change who can open a Draft: it stays public to anyone with its link.
 

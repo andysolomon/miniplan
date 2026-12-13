@@ -31,7 +31,7 @@ import {
   signInPage,
   type Viewer
 } from "./group-pages.ts"
-import { draftGonePage, emptyReaderPage, readerPage } from "./reader-pages.ts"
+import { draftGonePage, emptyReaderPage, readerPage, readerParts } from "./reader-pages.ts"
 import { forbidden, html, isSameOrigin, isTrustedHost, serverError, unavailable } from "./web.ts"
 
 type Request = HttpServerRequest.HttpServerRequest
@@ -48,6 +48,7 @@ export const groupRoutes = [
   ["GET", "/groups/:slug"],
   ["GET", "/groups/:slug/d/:draftId"],
   ["POST", "/groups/:slug/d/:draftId/read"],
+  ["GET", "/groups/:slug/list"],
   ["GET", "/groups/:slug/people"],
   ["POST", "/groups/:slug/invites"],
   ["POST", "/groups/:slug/invites/:inviteId/cancel"],
@@ -58,7 +59,7 @@ export const groupRoutes = [
 const page = (body: string, status: number) => HttpServerResponse.setStatus(html(body), status)
 
 const pageHeaders = HttpServerResponse.setHeaders({
-  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   "x-frame-options": "DENY",
   "referrer-policy": "same-origin"
 })
@@ -255,6 +256,20 @@ export const GroupRoutes = HttpRouter.use(
           if (!/^[1-9]\d{0,8}$/.test(version)) return page("Bad request.", 400)
           yield* markRead(viewer.accountId, open.draft_id, Number(version))
           return seeOther(`/groups/${group.slug}/d/${(nextUnread(drafts, open.draft_id) ?? open).draft_id}`)
+        })
+      )
+    )
+
+    yield* add(
+      "GET",
+      "/groups/:slug/list",
+      withGroup((viewer, group, request) =>
+        Effect.gen(function*() {
+          const asked = new URL(request.url, "http://localhost").searchParams
+          const drafts = yield* readerDrafts(group.id, viewer.accountId)
+          const version = Number(asked.get("version")) || 0
+          const parts = readerParts(viewer, group, drafts, asked.get("open") ?? undefined, version)
+          return yield* HttpServerResponse.json(parts, { headers: { "cache-control": "no-store" } })
         })
       )
     )
