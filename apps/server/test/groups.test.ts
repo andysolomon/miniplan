@@ -75,7 +75,14 @@ const unshare = (group: string, draft: string, key = bootstrapKey) =>
 const upload = (title: string, key = bootstrapKey) =>
   postUpload({ html: page(title) }, key).pipe(Effect.map(({ body }) => body.draftId as string))
 
-const groupText = (slug: string) => send("GET", `/groups/${slug}`).pipe(Effect.map(({ text }) => text))
+const groupText = (slug: string) =>
+  Effect.gen(function*() {
+    const { headers, text } = yield* send("GET", `/groups/${slug}`)
+    return headers["location"] === undefined ? text : (yield* send("GET", headers["location"])).text
+  })
+
+const listText = (slug: string) =>
+  groupText(slug).pipe(Effect.map((text) => text.match(/<div class="lists"[^>]*>(.*?)<\/div>/s)![1]!))
 
 const memberKey = (memberName: string) =>
   Effect.gen(function*() {
@@ -108,8 +115,8 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         assert.include((yield* send("GET", "/groups")).text, "You have no Groups yet.")
         const made = yield* makeGroup("Checkout <b>")
         assert.strictEqual(made.status, 303)
-        assert.strictEqual(made.headers["location"], "/groups/checkout-b")
-        const { headers, status, text } = yield* send("GET", "/groups/checkout-b")
+        assert.strictEqual(made.headers["location"], "/groups/checkout-b/people")
+        const { headers, status, text } = yield* send("GET", "/groups/checkout-b/people")
         assert.strictEqual(status, 200)
         assert.include(text, "<h1>Checkout &lt;b&gt;</h1>")
         assert.include(text, "Sam")
@@ -128,7 +135,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
       Effect.gen(function*() {
         yield* makeGroup("Payments")
         const path = yield* invite("payments", "Maya")
-        const owner = yield* send("GET", "/groups/payments")
+        const owner = yield* send("GET", "/groups/payments/people")
         assert.include(owner.text, "Cancel the invite for Maya")
         assert.notInclude(owner.text, path)
 
@@ -146,7 +153,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         for (const flag of ["HttpOnly", "SameSite=Lax", "Secure", "Path=/", "Max-Age=31536000"]) assert.include(cookie, flag)
 
         const member = { ...remote, cookie: cookieFrom(joined.headers) }
-        const group = yield* send("GET", "/groups/payments", { headers: member })
+        const group = yield* send("GET", "/groups/payments/people", { headers: member })
         assert.strictEqual(group.status, 200)
         assert.match(group.text, /<span>Maya R<\/span><span class="dim last">You<\/span>/)
         assert.notInclude(group.text, "Invite someone")
@@ -181,7 +188,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         const sql = yield* SqlClient.SqlClient
         yield* makeGroup("Refusals")
         const cancelled = yield* invite("refusals", "Jon")
-        const { text } = yield* send("GET", "/groups/refusals")
+        const { text } = yield* send("GET", "/groups/refusals/people")
         const action = text.match(/action="(\/groups\/refusals\/invites\/[^"]+\/cancel)"/)![1]!
         assert.strictEqual((yield* send("POST", action)).status, 303)
         const expired = yield* invite("refusals", "Priya")
@@ -190,7 +197,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
           assert.strictEqual((yield* send("GET", path)).status, 410)
           assert.strictEqual((yield* send("POST", path, { form: { name: "X" } })).status, 410)
         }
-        assert.notInclude((yield* send("GET", "/groups/refusals")).text, "Priya")
+        assert.notInclude((yield* send("GET", "/groups/refusals/people")).text, "Priya")
       }))
 
     it.effect("someone in another Group gets 404, and only the owner can invite, cancel or make a Group", () =>
@@ -236,7 +243,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
           { ...remote, cookie: "miniplan_session=forged" }
         ]
         for (const headers of proxied) {
-          for (const path of ["/groups", "/groups/private"]) {
+          for (const path of ["/groups", "/groups/private", "/groups/private/people"]) {
             const { status, text } = yield* send("GET", path, { headers })
             assert.strictEqual(status, 401)
             assert.include(text, "Open your invite link")
@@ -244,7 +251,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         }
         assert.strictEqual((yield* getWithHost("/groups/private", publicHost)).status, 401)
         assert.strictEqual((yield* getWithHost("/groups/private", "evil.example")).status, 403)
-        assert.include((yield* getWithHost("/groups/private", "127.0.0.1:4210")).text, "<h1>Private</h1>")
+        assert.include((yield* getWithHost("/groups/private", "127.0.0.1:4210")).text, "<h1 title=\"Private\">Private</h1>")
       }))
 
     it.effect("a cross-site POST is refused and changes nothing", () =>
@@ -297,7 +304,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         const sql = yield* SqlClient.SqlClient
         yield* makeGroup("Share Team")
         const empty = yield* groupText("share-team")
-        assert.include(empty, "No Drafts are shared here yet.")
+        assert.include(empty, "No Drafts are shared here yet")
         assert.include(empty, "miniplan share &lt;draft&gt; --group share-team")
 
         const draftId = yield* upload("Launch plan")
@@ -315,16 +322,15 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         const [first] = yield* rows
         assert.strictEqual(first!.note, "Read this first")
         const listed = yield* groupText("share-team")
-        assert.notInclude(listed, "No Drafts are shared here yet.")
-        assert.include(listed, `<a href="/d/${draftId}">Launch plan</a>`)
-        assert.include(listed, "<p>Read this first</p>")
-        assert.match(listed, /Shared by Sam\. Version 1, \d+ [A-Z][a-z]+, by Bootstrap API Key/)
+        assert.notInclude(listed, "No Drafts are shared here yet")
+        assert.include(listed, `href="https://${publicHost}/d/${draftId}"`)
+        assert.include(listed, "<p>Read this first · Version 1, from Sam, through Bootstrap API Key, ")
 
         assert.strictEqual((yield* share("share-team", draftId)).status, 200)
         assert.deepStrictEqual(yield* rows, [first!])
         assert.strictEqual((yield* share("share-team", draftId, "Now final")).status, 200)
         assert.deepStrictEqual(yield* rows, [{ note: "Now final", shared_at: first!.shared_at }])
-        assert.strictEqual((yield* groupText("share-team")).split("Launch plan").length, 2)
+        assert.strictEqual((yield* listText("share-team")).split("Launch plan").length, 2)
         assert.strictEqual((yield* share("share-team", draftId, "")).status, 200)
         assert.deepStrictEqual(yield* rows, [{ note: null, shared_at: first!.shared_at }])
       }))
@@ -338,10 +344,10 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         yield* sql`UPDATE drafts SET slug = 'both-plan' WHERE id = ${draftId}`
         assert.strictEqual((yield* share("here", "both-plan")).body.draft.draftId, draftId)
         assert.strictEqual((yield* share("there", draftId)).status, 200)
-        assert.include(yield* groupText("here"), "href=\"/d/both-plan\"")
+        assert.include(yield* groupText("here"), `href="https://${publicHost}/d/both-plan"`)
         assert.deepStrictEqual(yield* unshare("Here", "BOTH-PLAN"), { status: 200, body: { ok: true } })
-        assert.include(yield* groupText("here"), "No Drafts are shared here yet.")
-        assert.include(yield* groupText("there"), "href=\"/d/both-plan\"")
+        assert.include(yield* groupText("here"), "No Drafts are shared here yet")
+        assert.include(yield* groupText("there"), `href="https://${publicHost}/d/both-plan"`)
         assert.strictEqual((yield* unshare("here", draftId)).status, 200)
       }))
 
@@ -354,7 +360,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
           assert.strictEqual((yield* share(name.toUpperCase(), draftId)).body.group?.name, name)
           assert.strictEqual((yield* unshare(name, draftId)).status, 200)
         }
-        const twin = (yield* makeGroup("双子")).headers["location"]!.slice("/groups/".length)
+        const twin = (yield* makeGroup("双子")).headers["location"]!.split("/")[2]!
         yield* makeGroup("双子")
         assert.strictEqual((yield* share("双子", draftId)).status, 404)
         assert.strictEqual((yield* share(twin, draftId)).body.group.slug, twin)
@@ -388,7 +394,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         assert.notInclude(text, "Ola's")
 
         assert.strictEqual((yield* share("guarded", olaDraft, undefined, ola)).status, 200)
-        assert.match(yield* groupText("guarded"), /Shared by Ola\. Version 1, .+, by Ola's agent/)
+        assert.match(yield* groupText("guarded"), /Version 1, from Ola, through Ola's agent, /)
         assert.deepStrictEqual((yield* api("GET", "/api/groups", ola)).body, { groups: [{ slug: "guarded", name: "Guarded" }] })
         const owned = (yield* api("GET", "/api/groups", bootstrapKey)).body.groups as ReadonlyArray<{ slug: string }>
         assert.includeMembers(owned.map(({ slug }) => slug), ["elsewhere", "guarded"])
@@ -420,7 +426,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
           status: 400,
           body: { ok: false, error: "A note is at most 200 characters." }
         })
-        assert.include(yield* groupText("notes"), "No Drafts are shared here yet.")
+        assert.include(yield* groupText("notes"), "No Drafts are shared here yet")
         assert.strictEqual((yield* share("notes", draftId, "🎉".repeat(200))).status, 200)
         assert.strictEqual((yield* share("notes", draftId, 7)).status, 400)
         for (const draft of [undefined, "", 7]) assert.strictEqual((yield* share("notes", draft)).status, 400)
@@ -449,11 +455,11 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         const newer = yield* upload("Beta")
         yield* share("order", older)
         yield* share("order", newer)
-        const titles = groupText("order").pipe(Effect.map((text) => text.match(/Alpha 2|Alpha|Beta/g)))
+        const titles = listText("order").pipe(Effect.map((text) => text.match(/Alpha 2|Alpha|Beta/g)))
         assert.deepStrictEqual(yield* titles, ["Beta", "Alpha"])
         yield* postUpload({ html: page("Alpha 2"), draftId: older }, bootstrapKey)
         assert.deepStrictEqual(yield* titles, ["Alpha 2", "Beta"])
-        assert.include(yield* groupText("order"), "Version 2, ")
+        assert.include(yield* groupText("order"), "Version 2, from ")
       }))
 
     it.effect("titles, notes, names and key names are escaped on the page", () =>
@@ -467,8 +473,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
         const text = yield* groupText("escapes")
         assert.include(text, "&lt;img src=x onerror=1&gt;")
         assert.include(text, "&lt;script&gt;alert(&quot;1&quot;)&lt;/script&gt;")
-        assert.include(text, "Shared by &lt;u&gt;Sam&lt;/u&gt;.")
-        assert.include(text, "by &lt;s&gt;key&lt;/s&gt;")
+        assert.include(text, "from &lt;u&gt;Sam&lt;/u&gt;, through &lt;s&gt;key&lt;/s&gt;")
         for (const raw of ["<img", "<script>alert", "<u>", "<s>"]) assert.notInclude(text, raw)
       }))
   })
