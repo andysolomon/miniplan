@@ -1,7 +1,7 @@
 import type { ListedApiKey } from "../domain/api-keys.ts"
 import type { ListedDraft, ListedVersion } from "../domain/drafts.ts"
 
-const escapeHtml = (value: string): string =>
+export const escapeHtml = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
 
 const formatDate = (value: Date | string): string => {
@@ -112,6 +112,7 @@ const pageHeader = (accountName: string, active: "dashboard" | "cli") => `
       <nav>
         <a href="/dashboard" class="brand">miniplan</a>
         <a href="/dashboard" class="${active === "dashboard" ? "active" : ""}">My drafts</a>
+        <a href="/groups">Groups</a>
         <a href="/cli/auth" class="${active === "cli" ? "active" : ""}">CLI setup</a>
       </nav>
       <span class="muted small account">${escapeHtml(accountName)}</span>
@@ -326,7 +327,7 @@ export const homePage = (baseUrl: string, pagesOpen: boolean) =>
     <pre>miniplan upload ./plan.html</pre>
     <p>${
     pagesOpen
-      ? "<a href=\"/dashboard\">My drafts</a> · <a href=\"/cli/auth\">CLI setup</a>"
+      ? "<a href=\"/dashboard\">My drafts</a> · <a href=\"/cli/auth\">CLI setup</a> · <a href=\"/groups\">Groups</a>"
       : "<a href=\"https://github.com/andysolomon/miniplan#readme\">README</a>"
   }</p>
     <p>Health: <a href="/healthz">/healthz</a></p>

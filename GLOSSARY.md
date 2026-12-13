@@ -78,10 +78,27 @@ _Avoid_: Root key, admin key
 A per-**Account** switch that turns on an optional capability.
 _Avoid_: Feature toggle, plan, tier
 
+### Sharing
+
+**Group**:
+The people who read the same **Drafts**. It has a name and a page of its own.
+_Avoid_: Team, room, workspace, channel
+
+**Member**:
+An **Account** in a **Group**, under the name that person chose there.
+_Avoid_: User, participant, guest
+
+**Invite**:
+A link that lets one person into a **Group** once, and signs their browser in.
+_Avoid_: Share link, access token
+
 ### Systems
 
 **miniplan**:
 This system: Postplan's behaviour on a local cluster.
+
+**Greatplan**:
+The part of **miniplan** that shares **Drafts** with a **Group**.
 
 **bigplan**:
 The successor to **miniplan** on cloud infrastructure, with the same behaviour.
