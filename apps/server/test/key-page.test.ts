@@ -32,7 +32,7 @@ describe.skipIf(!hasTestDatabase)("the key page, switched on", () => {
         assert.match(headers["content-type"] ?? "", /^text\/html/)
         assert.include(text, "<h1>Connect your CLI</h1>")
         assert.include(text, "<form method=\"post\" action=\"/cli/auth/keys\">")
-        assert.match(text, /POSTPLAN_API_URL=http:\/\/[^ <]+ POSTPLAN_API_KEY=&lt;key&gt; npx postplan@0\.0\.6 upload/)
+        assert.match(text, /MINIPLAN_API_URL=http:\/\/[^ <]+ MINIPLAN_API_KEY=&lt;key&gt; miniplan upload/)
         assert.strictEqual(headers["content-security-policy"], "frame-ancestors 'none'")
         assert.strictEqual(headers["x-frame-options"], "DENY")
         assert.notInclude(text, "key_bootstrap")
@@ -49,10 +49,11 @@ describe.skipIf(!hasTestDatabase)("the key page, switched on", () => {
       Effect.gen(function*() {
         const minted = yield* send("POST", "/cli/auth/keys")
         assert.strictEqual(minted.status, 200)
-        assert.include(minted.text, "<h1>Your new API key</h1>")
+        assert.include(minted.text, "<h1>Your new miniplan API key</h1>")
         assert.strictEqual(minted.headers["x-frame-options"], "DENY")
         const token = tokenOf(minted.text)
-        assert.match(token ?? "", /^pp_[A-Za-z0-9_-]{43}$/)
+        assert.match(token ?? "", /^MP_[A-Za-z0-9_-]{43}$/)
+        assert.include(minted.text, `MINIPLAN_API_KEY=${token} miniplan upload`)
 
         const before = yield* me(token!)
         assert.strictEqual(before.status, 200)
@@ -217,7 +218,7 @@ describe.skipIf(!hasTestDatabase)("the key page for a Member", () => {
             assert.strictEqual(status, 401, cookie)
             assert.include(text, "Open your invite link")
             assert.notInclude(text, owners.id)
-            assert.notInclude(text, "pp_")
+            assert.notInclude(text, "MP_")
             assert.strictEqual(headers["x-frame-options"], "DENY")
             assert.isUndefined(headers["set-cookie"])
           }
@@ -245,7 +246,7 @@ describe.skipIf(!hasTestDatabase)("the key page for a Member", () => {
             assert.strictEqual(status, 401, JSON.stringify(proxy))
             assert.include(text, "Open your invite link")
             assert.notInclude(text, owners.id)
-            assert.notInclude(text, "pp_")
+            assert.notInclude(text, "MP_")
             assert.strictEqual(headers["x-frame-options"], "DENY")
           }
         }

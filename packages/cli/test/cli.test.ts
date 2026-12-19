@@ -66,7 +66,7 @@ interface Seen {
 let server: Server
 let apiUrl: string
 let seen: Array<Seen> = []
-const goodKey = "pp_good"
+const goodKey = "MP_good"
 
 const readBody = async (request: IncomingMessage) => {
   const chunks: Array<Buffer> = []
@@ -194,7 +194,7 @@ describe("run", () => {
     const empty = capture("")
     expect(await run(["auth", "login", "--api-url", apiUrl], empty.io, "0.0.0")).toBe(1)
     expect(empty.errors()).toBe("No key entered. Nothing saved.")
-    const refused = capture("pp_bad")
+    const refused = capture("MP_bad")
     expect(await run(["auth", "login", "--api-url", apiUrl], refused.io, "0.0.0")).toBe(1)
     expect(refused.errors()).toBe("Missing or invalid API key.")
     expect(fs.existsSync(path.join(home, ".miniplan", "credentials.json"))).toBe(false)
@@ -346,7 +346,7 @@ describe("run", () => {
     const json = capture()
     expect(await run(["groups", "--api-url", apiUrl, "--json"], json.io, "0.0.0")).toBe(0)
     expect(JSON.parse(json.text())).toEqual([{ slug: "checkout-team", name: "Checkout Team" }])
-    process.env.MINIPLAN_API_KEY = "pp_other"
+    process.env.MINIPLAN_API_KEY = "MP_other"
     const none = capture()
     expect(await run(["groups", "--api-url", apiUrl], none.io, "0.0.0")).toBe(0)
     expect(none.text()).toContain("You are not in a Group yet.")
@@ -418,10 +418,10 @@ describe("run", () => {
 describe("readAuth", () => {
   it("takes the URL from the flag, then MINIPLAN_API_URL, then the saved config, then the local cluster", () => {
     expect(readAuth(undefined, { requireApiKey: false }).apiUrl).toBe(defaultApiUrl)
-    saveCredentials("pp_saved", "http://saved:1/")
-    expect(readAuth(undefined)).toEqual({ apiUrl: "http://saved:1", apiKey: "pp_saved" })
-    expect(readAuth(undefined, { env: { MINIPLAN_API_URL: "http://env:2", MINIPLAN_API_KEY: "pp_env" } }))
-      .toEqual({ apiUrl: "http://env:2", apiKey: "pp_env" })
+    saveCredentials("MP_saved", "http://saved:1/")
+    expect(readAuth(undefined)).toEqual({ apiUrl: "http://saved:1", apiKey: "MP_saved" })
+    expect(readAuth(undefined, { env: { MINIPLAN_API_URL: "http://env:2", MINIPLAN_API_KEY: "MP_env" } }))
+      .toEqual({ apiUrl: "http://env:2", apiKey: "MP_env" })
     expect(readAuth("http://flag:3//", { env: { MINIPLAN_API_URL: "http://env:2" } }).apiUrl).toBe("http://flag:3")
   })
 

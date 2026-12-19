@@ -21,7 +21,7 @@ describe("ids", () => {
 describe("hash", () => {
   it("sha256 is lowercase hex, as upstream stores key_hash", () => {
     assert.strictEqual(sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-    assert.strictEqual(sha256("pp_x"), createHash("sha256").update("pp_x").digest("hex"))
+    assert.strictEqual(sha256("MP_x"), createHash("sha256").update("MP_x").digest("hex"))
   })
 
   it("randomToken is 32 random bytes as base64url by default", () => {

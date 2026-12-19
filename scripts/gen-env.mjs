@@ -14,7 +14,7 @@ const generators = {
   GARAGE_RPC_SECRET: () => hex(32),
   AWS_ACCESS_KEY_ID: () => `GK${hex(12)}`,
   AWS_SECRET_ACCESS_KEY: () => hex(32),
-  POSTPLAN_BOOTSTRAP_API_KEY: () => randomBytes(32).toString("base64url")
+  POSTPLAN_BOOTSTRAP_API_KEY: () => `MP_${randomBytes(32).toString("base64url")}`
 }
 
 const existing = existsSync(file) ? readFileSync(file, "utf8") : ""

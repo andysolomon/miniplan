@@ -78,7 +78,7 @@ export const cleanText = (value: unknown, maxLength = 255): string | undefined =
 
 export const mintApiKey = Effect.fn("mintApiKey")(function*(accountId: string, name: string) {
   const sql = yield* SqlClient.SqlClient
-  const token = `pp_${randomToken(32)}`
+  const token = `MP_${randomToken(32)}`
   const id = newInternalId()
   yield* sql`
     INSERT INTO api_keys (id, account_id, name, key_hash)

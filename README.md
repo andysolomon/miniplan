@@ -94,7 +94,7 @@ pnpm build
 node packages/cli/dist/main.js auth login
 ```
 
-`auth login` prints the key page's address. Open it, press "Generate a new API key", and paste the key at the prompt. The key is saved in `~/.miniplan`, never `~/.postplan`. Then:
+`auth login` prints the key page's address. Open it, press "Generate a new miniplan API key", and paste the `MP_…` key at the prompt. The key is saved in `~/.miniplan`, never `~/.postplan`. Then:
 
 ```sh
 node packages/cli/dist/main.js whoami
@@ -135,7 +135,7 @@ The `keyPage` switch turns the Group pages on and off too.
 
 The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.
 
-Get a key from the "Connect your CLI" page at http://127.0.0.1:4210/cli/auth: press "Generate a new API key" and copy it. Give the key a name of up to 60 characters, such as "builder", or leave the name empty to get `CLI · <date>`. Revoke keys on the same page. For a Member whose browser is signed in through an Invite, the page makes, lists and revokes the API Keys of their own Account only. A session that is expired or unknown gets "Open your invite link". Without a session the page acts as the Bootstrap Account on the machine itself only; through a proxy it answers "Open your invite link". It is switched on with `keyPage: true` in `infra/app.config.ts`, and only while `publish` is `"none"`: then it is reachable on loopback, and on your tailnet if you set up `tailscale serve` as below. It answers only on loopback and the `POSTPLAN_PUBLIC_BASE_URL` host, and refuses cross-site requests.
+Get a key from the "Connect your CLI" page at http://127.0.0.1:4210/cli/auth: press "Generate a new miniplan API key" and copy it. Minted keys start with `MP_`. Give the key a name of up to 60 characters, such as "builder", or leave the name empty to get `CLI · <date>`. Revoke keys on the same page. For a Member whose browser is signed in through an Invite, the page makes, lists and revokes the API Keys of their own Account only. A session that is expired or unknown gets "Open your invite link". Without a session the page acts as the Bootstrap Account on the machine itself only; through a proxy it answers "Open your invite link". It is switched on with `keyPage: true` in `infra/app.config.ts`, and only while `publish` is `"none"`: then it is reachable on loopback, and on your tailnet if you set up `tailscale serve` as below. It answers only on loopback and the `POSTPLAN_PUBLIC_BASE_URL` host, and refuses cross-site requests.
 
 Or mint one with the Bootstrap Key from `.env`:
 
