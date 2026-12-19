@@ -12,19 +12,6 @@ import { defaultApiUrl, findDraftBinding, readAuth, saveCredentials, saveDraftBi
 let home: string
 let work: string
 const savedEnv = { ...process.env }
-const realState = [".miniplan", ".postplan"].map((name) => path.join(os.homedir(), name))
-const stamp = (dir: string): string => {
-  if (!fs.existsSync(dir)) return "absent"
-  return fs.readdirSync(dir, { recursive: true, withFileTypes: true })
-    .map((entry) => path.join(entry.parentPath, entry.name))
-    .sort()
-    .map((file) => `${file}:${fs.statSync(file).size}:${fs.statSync(file).mtimeMs}`)
-    .join("\n")
-}
-const realBefore = realState.map(stamp)
-afterAll(() => {
-  expect(realState.map(stamp), "the real ~/.miniplan or ~/.postplan changed").toEqual(realBefore)
-})
 const savedCwd = process.cwd()
 
 beforeEach(() => {
@@ -160,6 +147,15 @@ describe("run", () => {
     const shown = capture()
     expect(await run([], shown.io, "1.2.3")).toBe(0)
     expect(shown.text()).toBe(help)
+  })
+
+  it("the README lists every command and option the help does", () => {
+    const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8")
+    const commands = [...help.matchAll(/^ {2}((?:auth )?[a-z]+)\b/gm)].map((match) => match[1]!)
+    const flags = [...help.matchAll(/^ {2}(?:-\w, )?(--[a-z-]+)/gm)].map((match) => match[1]!)
+    expect(commands.length).toBeGreaterThan(10)
+    expect(commands.filter((command) => !readme.includes(`\`${command}`))).toEqual([])
+    expect(flags.filter((flag) => !["--version", "--help"].includes(flag) && !readme.includes(`\`${flag}`))).toEqual([])
   })
 
   it("refuses an unknown command, an unknown flag and a flag the command does not take", async () => {

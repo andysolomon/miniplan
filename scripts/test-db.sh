@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-name=miniplan-test-db
+name=${MINIPLAN_TEST_DB_NAME:-miniplan-test-db}
 
 if [ "${1:-}" = "stop" ]; then
   docker rm -f "$name" >/dev/null 2>&1 || true

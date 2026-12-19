@@ -13,6 +13,8 @@
     "start": "pnpm --filter ./apps/server start",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "lint": "node --test scripts/repo-rules.test.mjs",
+    "check": "./scripts/check.sh",
     "infra:plan": "pnpm --filter ./infra run plan",
     "infra:up": "./scripts/preflight.sh && node scripts/gen-env.mjs && pnpm --filter ./infra run up && ./scripts/wait-ready.sh && ./scripts/public-url.sh",
     "infra:down": "pnpm --filter ./infra run down",

@@ -4,8 +4,6 @@ A draft service that speaks the wire protocol of [Postplan](https://www.npmjs.co
 
 miniplan rehearses **bigplan**, the same service on cloud infrastructure. Each part of the cluster has a cloud counterpart (see the table at the end), and moving to the cloud should need configuration only.
 
-The terms (Draft, Version, Page, Account, API Key, Slug, Receipt) are defined in [GLOSSARY.md](GLOSSARY.md). The three decisions behind the odd parts are in [docs/adr/](docs/adr/).
-
 ## Prerequisites
 
 - Docker, running
@@ -21,21 +19,14 @@ From a fresh clone:
 
 ```sh
 pnpm install
-pnpm typecheck
-pnpm test
+pnpm check
 pnpm infra:up
 pnpm e2e
 ```
 
 `pnpm infra:up` fills a gitignored `.env` with random credentials, creates the kind cluster `miniplan` with Postgres, Garage and the server, waits until `/readyz` answers 200, and prints the address: `http://127.0.0.1:4210`. The first run builds the image and pulls Postgres and Garage, so it can take a few minutes.
 
-`pnpm test` runs the unit tests. The integration tests skip unless `TEST_DATABASE_URL` is set; to run them too:
-
-```sh
-export TEST_DATABASE_URL=$(./scripts/test-db.sh)   # a throwaway postgres:18.7 on a spare loopback port
-pnpm test
-./scripts/test-db.sh stop
-```
+`pnpm check` is the gate, and CI runs it: the repo rules (`pnpm lint`), the typecheck and every test. It starts a throwaway `postgres:18.7` on a spare loopback port for the Postgres-backed tests and removes it afterwards. `pnpm test` alone skips those tests unless `TEST_DATABASE_URL` names a Postgres; `./scripts/test-db.sh` starts one and prints its URL, and `./scripts/test-db.sh stop` removes it.
 
 ## Daily commands
 
@@ -49,7 +40,8 @@ pnpm test
 | `pnpm e2e` | Drive the `postplan@0.0.6` CLI and our `miniplan` CLI against the cluster (see below). |
 | `pnpm restart-check` | Stop Postgres for 40 seconds and delete the store pods: the server must go not ready without restarting, and a marker row and object must survive. |
 | `pnpm dev` | Run the server on :3000 with Node, outside the cluster. It needs `DATABASE_URL` and the `AWS_*` variables. |
-| `pnpm typecheck`, `pnpm test`, `pnpm build` | Check, test and build. |
+| `pnpm check` | Run the repo rules, the typecheck and every test, on a throwaway Postgres. |
+| `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` | The parts of the gate, and the build. |
 | `pnpm env:gen` | Add missing credentials to `.env`. It never changes a key that is already set. |
 | `pnpm upstream` | Fetch the `postplan@0.0.6` source into `.upstream/`. It is the spec: read it before porting a feature. |
 
@@ -192,18 +184,6 @@ These fail the way upstream fails when the feature is switched off, so the CLI r
 | registry on `localhost:5030` | a hosted container registry |
 
 The server reads upstream's variable names (`DATABASE_URL`, `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`, `AWS_DEFAULT_REGION`, `POSTPLAN_BOOTSTRAP_API_KEY`, `POSTPLAN_PUBLIC_BASE_URL`) and reaches storage only through one Effect service, so each swap is a change of values.
-
-## Layout
-
-```
-apps/server   Effect v4 HTTP server: db/ (client, migrations), storage/ (DraftStorage), policy/ (HTML Policy), http/
-packages/cli  the miniplan CLI, published to npm as `miniplan`; no runtime dependencies
-infra         Alchemy stack: cluster, namespace, secrets, postgres, garage, workload, exposure. Knobs in app.config.ts.
-e2e           the CLI suite and its fixtures
-scripts       preflight, wait-ready, smoke, restart-check, gen-env, test-db, public-url, fetch-upstream, Docker wrapper
-docs          ADRs, and the archived v1 milestone plan and progress checklist
-plans         the task-level plan
-```
 
 ## License
 
