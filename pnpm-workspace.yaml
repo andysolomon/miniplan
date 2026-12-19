@@ -4,3 +4,4 @@ packages:
   - infra
 allowBuilds:
   esbuild: true
+engineStrict: true

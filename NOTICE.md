@@ -2,8 +2,7 @@
 
 miniplan follows the behaviour of [Postplan](https://www.npmjs.com/package/postplan)
 (`postplan@0.0.6`). Its server and CLI source, published in the npm package
-under the MIT license, is the behavioural spec for this project
-(see `docs/adr/0001-wire-compatible-with-the-postplan-cli.md`). Code in this
+under the MIT license, is the behavioural spec for this project. Code in this
 repository that is ported from it stays under these terms:
 
 ```
