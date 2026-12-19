@@ -110,7 +110,7 @@ describe.skipIf(!hasTestDatabase)("API Keys", () => {
         assert.strictEqual(created.ok, true)
         assert.strictEqual(created.apiKey.name, "laptop")
         assert.match(created.apiKey.id, /^[0-9a-zA-Z]{20}$/)
-        assert.match(created.token, /^pp_[A-Za-z0-9_-]{43}$/)
+        assert.match(created.token, /^MP_[A-Za-z0-9_-]{43}$/)
         assert.deepStrictEqual(Object.keys(body).sort(), ["apiKey", "ok", "token"])
 
         const sql = yield* SqlClient.SqlClient

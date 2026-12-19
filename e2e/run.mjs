@@ -230,7 +230,7 @@ const steps = [
     expect(result.stdout.includes("API key: Bootstrap API Key (key_bootstrap)"), "wrong API key", output(result))
   }],
   ["whoami with an unknown key exits non-zero with the server's error", async () => {
-    const result = await postplan(["whoami"], { apiKey: "pp_not-a-real-key" })
+    const result = await postplan(["whoami"], { apiKey: "MP_not-a-real-key" })
     expect(result.code !== 0, "whoami accepted an unknown key", output(result))
     expect(result.stderr.includes("Missing or invalid API key."), "unexpected error", output(result))
   }],

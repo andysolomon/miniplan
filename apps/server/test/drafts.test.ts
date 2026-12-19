@@ -147,7 +147,7 @@ describe.skipIf(!hasTestDatabase)("Draft management", () => {
           owned: true,
           pages: [{ path: "index.html", html: v2 }]
         })
-        for (const key of [other.key, undefined, "pp_not-a-real-key"]) {
+        for (const key of [other.key, undefined, "MP_not-a-real-key"]) {
           const response = yield* call("GET", `/api/drafts/${draft.draftId}/source`, { key })
           assert.strictEqual(response.status, 200)
           assert.strictEqual(response.body.owned, false)

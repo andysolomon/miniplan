@@ -402,7 +402,7 @@ describe.skipIf(!hasTestDatabase)("Groups", () => {
 
     it.effect("a missing or wrong key is 401 on every Group route", () =>
       Effect.gen(function*() {
-        for (const key of [undefined, "pp_wrong"]) {
+        for (const key of [undefined, "MP_wrong"]) {
           for (
             const [method, path] of [
               ["GET", "/api/groups"],

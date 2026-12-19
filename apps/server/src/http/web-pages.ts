@@ -264,7 +264,7 @@ export const draftDetailPage = (accountName: string, draft: DraftDetail, version
 }
 
 const uploadCommand = (baseUrl: string, key: string) =>
-  `POSTPLAN_API_URL=${baseUrl} POSTPLAN_API_KEY=${key} npx postplan@0.0.6 upload ./plan.html`
+  `MINIPLAN_API_URL=${baseUrl} MINIPLAN_API_KEY=${key} miniplan upload ./plan.html`
 
 export const cliAuthPage = (maker: KeyMaker, baseUrl: string, keys: ReadonlyArray<ListedApiKey>) => {
   const rows = keys.map((key) => `
@@ -283,10 +283,10 @@ export const cliAuthPage = (maker: KeyMaker, baseUrl: string, keys: ReadonlyArra
     `
       <main class="narrow">
         <h1>Connect your CLI</h1>
-        <p class="muted">Generate a key, then pass it to the CLI: <code>${escapeHtml(uploadCommand(baseUrl, "<key>"))}</code></p>
+        <p class="muted">Generate a miniplan API key, then pass it to the CLI: <code>${escapeHtml(uploadCommand(baseUrl, "<key>"))}</code></p>
         <form method="post" action="/cli/auth/keys">
           <label class="field">Name of the key, if you want one<input name="name" maxlength="${maxKeyNameLength}" placeholder="builder" autocomplete="off"></label>
-          <button class="button" type="submit">Generate a new API key</button>
+          <button class="button" type="submit">Generate a new miniplan API key</button>
         </form>
         <p class="muted small">Each visit can mint a fresh key. Keys are shown once.</p>
         ${
@@ -305,10 +305,10 @@ export const cliAuthPage = (maker: KeyMaker, baseUrl: string, keys: ReadonlyArra
 
 export const newKeyPage = (maker: KeyMaker, baseUrl: string, token: string, keyName: string) =>
   webPage(
-    "Your new API key — miniplan",
+    "Your new miniplan API key — miniplan",
     `
       <main class="narrow">
-        <h1>Your new API key</h1>
+        <h1>Your new miniplan API key</h1>
         <p class="muted">Named <strong class="key-name">${escapeHtml(keyName)}</strong>. Shown once: copy it now and paste it into your terminal.</p>
         <div class="keybox">
           <code id="key">${escapeHtml(token)}</code>
