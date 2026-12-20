@@ -485,6 +485,7 @@ const runsOf = (before: Block | undefined, after: Block | undefined, vocabulary:
 }
 
 interface Side {
+  readonly blocks: ReadonlyArray<Block>
   readonly partner: Int32Array
   readonly gaps: Int32Array
   readonly perBlock: ReadonlyMap<number, ReadonlyMap<number, number>>
@@ -504,7 +505,7 @@ const pairBlocks = (before: ReadonlyArray<Block>, after: ReadonlyArray<Block>, v
   const keys = new Map<string, number>()
   const lengths: Array<number> = []
   const keyOf = (block: Block) => {
-    const text = block.words.join(" ")
+    const text = `${block.level > 0 ? "heading" : "text"} ${block.words.join(" ")}`
     const known = keys.get(text)
     if (known !== undefined) return known
     lengths.push(block.words.length)
@@ -603,7 +604,7 @@ const pairBlocks = (before: ReadonlyArray<Block>, after: ReadonlyArray<Block>, v
       const other = totals.get(i)!
       const contained = both >= 3 ? 0.8 * both / Math.min(total, other) : 0
       const score = Math.max(2 * both / (total + other), contained)
-      if (score >= 0.3) best.push({ i, j, score })
+      if (score >= 0.3 && before[i]!.level > 0 === after[j]!.level > 0) best.push({ i, j, score })
     }
     candidates.push(...best.sort((x, y) => y.score - x.score || Math.abs(x.i - j) - Math.abs(y.i - j)).slice(0, 8))
   }
@@ -620,6 +621,7 @@ const pairBlocks = (before: ReadonlyArray<Block>, after: ReadonlyArray<Block>, v
       const words = own.perBlock.get(at)
       if (words === undefined || own.partner[at] !== -1 || own.gaps[beside] !== own.gaps[at]) return
       const root = rootOf.get(beside) ?? beside
+      if (own.blocks[at]!.level > 0 !== own.blocks[root]!.level > 0) return
       const whole = other.perBlock.get(own.partner[root]!)
       if (whole === undefined) return
       let total = 0
@@ -637,8 +639,8 @@ const pairBlocks = (before: ReadonlyArray<Block>, after: ReadonlyArray<Block>, v
     for (let at = own.partner.length - 2; at >= 0; at--) join(at, at + 1)
     return joined
   }
-  const beforeSide = { partner: toAfter, gaps: beforeGap, perBlock: removed.perBlock }
-  const afterSide = { partner: toBefore, gaps: afterGap, perBlock: added.perBlock }
+  const beforeSide = { blocks: before, partner: toAfter, gaps: beforeGap, perBlock: removed.perBlock }
+  const afterSide = { blocks: after, partner: toBefore, gaps: afterGap, perBlock: added.perBlock }
   const joinedAfter = joinSplit(afterSide, beforeSide)
   const joinedBefore = joinSplit(beforeSide, afterSide)
 

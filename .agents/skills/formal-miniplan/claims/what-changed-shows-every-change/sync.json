@@ -1,0 +1,12 @@
+{
+  "commit": "ce5d3e2",
+  "uncommitted": true,
+  "covered": {
+    "apps/server/package.json": "88438b4bd9987922613e351d4d54d6963fa59de321eaaf26e994c1a752209401",
+    "apps/server/src/domain/changes.ts": "89b2e7b231e9e0bb6999e898777e28769853de05814ae9b6624138a1583bc0ed",
+    "apps/server/src/policy/bounded-parse.ts": "3619e4932f0eeaeea78a73e398cb844c6eec4e4913e1b809e656407152256781",
+    "apps/server/test/changes-properties.test.ts": "e875830deba66c73f9ebe24894c19ca7d24e0ef10b54d6cdd15aba0fb1b49236",
+    "pnpm-lock.yaml": "ffa23925192b0cfb3f5a5a2dd048910a28a4f54a7e4680213865156a85364915"
+  },
+  "claim": "3b7c4a6be1c41a8ce9c9efd52f708e11485678a95cd182cabc0105f2391ed2c8"
+}
