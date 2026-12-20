@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
@@ -9,7 +9,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const tracked = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
   cwd: root,
   encoding: "utf8"
-}).split("\n").filter((file) => file !== "" && existsSync(join(root, file)))
+}).split("\n").filter((file) => file !== "" && existsSync(join(root, file)) && statSync(join(root, file)).isFile())
 const read = (file) => readFileSync(join(root, file), "utf8")
 const json = (file) => JSON.parse(read(file))
 const list = (items) => `\n  ${items.join("\n  ")}\n`
@@ -146,7 +146,8 @@ test("scripts/app.env repeats infra/app.config.ts exactly", () => {
 
 test("source files carry no comments: put the reason in a test name or the commit message", () => {
   const wrong = []
-  for (const file of source) {
+  const vendored = (file) => /^\.agents\/skills\/formal-[\w-]+\/scripts\/formal\.mjs$/.test(file)
+  for (const file of source.filter((name) => !vendored(name))) {
     read(file).split("\n").forEach((line, index) => {
       if (/^\s*(\/\/|\/\*)/.test(line)) wrong.push(`${file}:${index + 1}: ${line.trim().slice(0, 60)}`)
     })

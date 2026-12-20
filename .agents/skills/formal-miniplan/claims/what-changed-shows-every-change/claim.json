@@ -1,0 +1,192 @@
+{
+  "kind": "command",
+  "promise": "When a Reader opens What changed between two Versions, every word the Draft lost or gained is shown, in its place, and a Draft whose words did not change is called the same.",
+  "harm": "A Reader is told nothing changed, or sees part of an edit, marks the Version read and never sees the rest; or a section is named wrongly and they look for the change in the wrong place.",
+  "bounds": "Generated Drafts of up to four Pages, each with up to eleven paragraphs, headings, list items, quotes, preformatted lines, SVG text and table rows of up to 20 words, edited by one to five word, block, title and Page edits, rendered with random wrappers, inline tags, spacing, entities, soft hyphens, comments, styles, templates and hidden parts. Seed 7, 2,000 cases for each property.",
+  "assumptions": [
+    "The pages are small, so compareVersions never answers too-large: each property fails on that answer. The work limits and the 4 MiB cut are checked by the examples in changes.test.ts, not here.",
+    "Words are what a reader reads: runs of letters and digits, and each CJK character alone. Punctuation, symbols and the table cell mark are not counted, so a change to punctuation alone is not checked.",
+    "Words are separated by white space or a block. Words glued across an inline tag, as in foo<b>bar</b>, are not generated, because the code may split them where a reader sees one word.",
+    "SVG text uses only <tspan> inside <text>, because the HTML parser moves <b> and its like out of SVG.",
+    "changesBetween hands compareVersions the stored bytes of each changed Page. That step reads Postgres and the object store and is not run here."
+  ],
+  "notCovered": [
+    "changesBetween: which Pages it loads, its content-hash shortcut, and what it does when an object is missing.",
+    "More than 300 changes or 20,000 shown words, where the rest is only counted: the generated Drafts stay below both, and a property fails if anything is left unshown.",
+    "Whether a moved paragraph is reported as moved, and the scripts and links flags of a \"same\" answer.",
+    "A heading that becomes a paragraph with the same words, or the reverse: the code compares words, and whether that alone is a change was never stated.",
+    "The order of the changes on the page, and how changes-page.ts draws them.",
+    "Edits that keep the same bag of words other than moves and word order within one paragraph, such as swapping a word between two paragraphs."
+  ],
+  "run": [
+    "./check.mjs",
+    "2000"
+  ],
+  "needs": [
+    "pnpm install, for vitest and fast-check in apps/server/node_modules"
+  ],
+  "map": [
+    {
+      "model": "compareVersions: pages matched by path, added and removed Pages, the display limits",
+      "code": "apps/server/src/domain/changes.ts",
+      "anchor": "export const compareVersions = (before: ReadonlyArray<PageHtml>, after: ReadonlyArray<PageHtml>): Comparison =>"
+    },
+    {
+      "model": "readPage: what a reader sees, in blocks",
+      "code": "apps/server/src/domain/changes.ts",
+      "anchor": "const readPage = (html: string, vocabulary: Vocabulary): PageText =>"
+    },
+    {
+      "model": "splitWords: words, punctuation, CJK and invisible characters",
+      "code": "apps/server/src/domain/changes.ts",
+      "anchor": "const splitWords = (text: string, vocabulary: Vocabulary): Pick<Block, \"words\" | \"glued\"> =>"
+    },
+    {
+      "model": "pairBlocks: which old block each new block is compared with",
+      "code": "apps/server/src/domain/changes.ts",
+      "anchor": "const pairBlocks = (before: ReadonlyArray<Block>, after: ReadonlyArray<Block>, vocabulary: Vocabulary): Pairs =>"
+    },
+    {
+      "model": "segmentsOf and align: the words that differ inside a pair",
+      "code": "apps/server/src/domain/changes.ts",
+      "anchor": "const segmentsOf = (before: Block, after: Block, vocabulary: Vocabulary): Array<Segment> =>"
+    },
+    {
+      "model": "runsOf: the removed, added, same and cut runs",
+      "code": "apps/server/src/domain/changes.ts",
+      "anchor": "const runsOf = (before: Block | undefined, after: Block | undefined, vocabulary: Vocabulary): ReadonlyArray<Run> =>"
+    },
+    {
+      "model": "comparePage add: the place and heading of a change",
+      "code": "apps/server/src/domain/changes.ts",
+      "anchor": "const heading = other !== undefined || one!.under === -1"
+    },
+    {
+      "model": "comparePage: the tab title, left out when the title's change shows it",
+      "code": "apps/server/src/domain/changes.ts",
+      "anchor": "const alreadyShown = changes.some(({ place }) => place === \"title\")"
+    },
+    {
+      "model": "parseDocument: the parser and its work limit",
+      "code": "apps/server/src/policy/bounded-parse.ts",
+      "anchor": "export const parseDocument = <T extends TreeMap = TreeMap>("
+    },
+    {
+      "model": "the properties, the generator and the renderer",
+      "code": "apps/server/test/changes-properties.test.ts",
+      "anchor": "const properties: Record<string, Property> = {"
+    }
+  ],
+  "properties": [
+    "changed_when_words_differ",
+    "every_changed_word_is_shown",
+    "tab_title_change_is_shown",
+    "shown_words_are_in_the_page",
+    "headings_are_headings",
+    "same_when_only_markup_changed",
+    "reordered_words_are_shown"
+  ],
+  "covers": [
+    "apps/server/src/domain/changes.ts",
+    "apps/server/src/policy/bounded-parse.ts",
+    "apps/server/test/changes-properties.test.ts",
+    "apps/server/package.json",
+    "pnpm-lock.yaml"
+  ],
+  "ignores": {
+    "apps/server/test/global-setup.ts": "It only prints a warning when TEST_DATABASE_URL is unset; the properties use no database."
+  },
+  "breaks": [
+    {
+      "name": "a replaced word shows only the new word",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "...(a0 === a1 ? [] : [run(\"removed\", before, a0, a1)]),",
+      "replace": "...(a0 === a1 || b0 < b1 ? [] : [run(\"removed\", before, a0, a1)]),",
+      "fails": "run"
+    },
+    {
+      "name": "a paragraph with as many words as before counts as unchanged",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "if (!sameWords(one.words, other.words)) add(j, one, other)",
+      "replace": "if (one.words.length !== other.words.length) add(j, one, other)",
+      "fails": "run"
+    },
+    {
+      "name": "a removed Page is not named",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "if (!after.some((page) => page.path === path)) pages.push({ path, state: \"removed\", changes: [] })",
+      "replace": "if (!after.some((page) => page.path === path)) continue",
+      "fails": "run"
+    },
+    {
+      "name": "context after a cut is read from the old Page at the new Page's positions",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "...(tail ? [run(\"same\", after, b1 - tail, b1)] : [])",
+      "replace": "...(tail ? [run(\"same\", before, b1 - tail, b1)] : [])",
+      "fails": "run"
+    },
+    {
+      "name": "only the first three changes are shown",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "if (shown < maxShownChanges && words < maxShownWords) {",
+      "replace": "if (shown < 3 && words < maxShownWords) {",
+      "fails": "run"
+    },
+    {
+      "name": "hidden parts are read as words",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "      if (node.attrs.some((attribute) => attribute.name === \"hidden\")) continue\n",
+      "replace": "",
+      "fails": "run"
+    },
+    {
+      "name": "soft hyphens stay inside words",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "text.replace(invisible, \"\").split(/\\s+/)",
+      "replace": "text.split(/\\s+/)",
+      "fails": "run"
+    },
+    {
+      "name": "style text is read as words",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "const skippedTags = new Set([\"style\", ",
+      "replace": "const skippedTags = new Set([",
+      "fails": "run"
+    },
+    {
+      "name": "a split paragraph counts as unchanged when its text is as long",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "flat(before, a, i) === flat(after, b, j)",
+      "replace": "flat(before, a, i).length === flat(after, b, j).length",
+      "fails": "run"
+    },
+    {
+      "name": "the table cell mark is shown as a control character",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "(word === cell ? \"·\" : word)",
+      "replace": "word",
+      "fails": "run"
+    },
+    {
+      "name": "a heading and a paragraph with the same words are paired",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "const text = `${block.level > 0 ? \"heading\" : \"text\"} ${block.words.join(\" \")}`",
+      "replace": "const text = block.words.join(\" \")",
+      "fails": "run"
+    },
+    {
+      "name": "a heading is paired with a paragraph that shares its words",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": " && before[i]!.level > 0 === after[j]!.level > 0) best.push",
+      "replace": ") best.push",
+      "fails": "run"
+    },
+    {
+      "name": "a heading is folded into the paragraph beside it, as if the paragraph were split",
+      "in": "apps/server/src/domain/changes.ts",
+      "find": "      if (own.blocks[at]!.level > 0 !== own.blocks[root]!.level > 0) return\n",
+      "replace": "",
+      "fails": "run"
+    }
+  ]
+}
