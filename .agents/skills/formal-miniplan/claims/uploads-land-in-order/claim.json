@@ -1,0 +1,249 @@
+{
+  "kind": "tla",
+  "promise": "Uploads to one Draft at the same time each land as the next Version, the Draft shows the newest, the reply names the Version that holds your Page, and an upload is never refused or failed only because another upload or a delete ran at the same time.",
+  "harm": "Two uploads at once (two CI jobs, or a person and a job) lose a Version, give a Version number twice, show an older Version, or tell someone their Page is stored when it is not.",
+  "spec": "Uploads.tla",
+  "constants": [
+    "Uploads = {\"u1\", \"u2\"}",
+    "None = None"
+  ],
+  "invariants": [
+    "VersionsCountUp",
+    "ShowsNewest",
+    "ReceiptIsTrue",
+    "NothingStoredOnDeleted",
+    "NoUploadFails",
+    "OwnURLLands"
+  ],
+  "temporal": [
+    "Ends"
+  ],
+  "reaches": [
+    "result[\"u1\"] = \"updated\" /\\ result[\"u2\"] = \"updated\" /\\ receipt[\"u1\"].draft = receipt[\"u2\"].draft",
+    "pc[\"u1\"] = \"findOwned\" /\\ locks[\"d1\"] = \"u2\"",
+    "result[\"u1\"] = \"notFound\" /\\ deleted",
+    "result[\"u1\"] = \"unchanged\" /\\ result[\"u2\"] = \"updated\"",
+    "result[\"u1\"] = \"created\" /\\ req[\"u1\"].slug # None /\\ deleted",
+    "tries[\"u1\"] = 1 /\\ result[\"u1\"] = \"updated\" /\\ req[\"u1\"].draft = None",
+    "tries[\"u1\"] = 1 /\\ result[\"u1\"] = \"elsewhere\"",
+    "tries[\"u1\"] = 1 /\\ result[\"u1\"] = \"created\""
+  ],
+  "bounds": "Two uploads and one delete of the Draft that exists at the start, with every request shape: with or without a draftId, with or without the one custom URL, and a Page that is or is not the Draft's current one. The bridge walks each step of the model, or its twin with the two uploads swapped, and checks each kind of lock wait once.",
+  "assumptions": [
+    "Postgres runs each storeUpload at READ COMMITTED, the default, and a SELECT ... FOR UPDATE that waited reads the row again as committed. The bridge runs on the Postgres that ./scripts/test-db.sh starts.",
+    "Each SQL statement is one step. storage.put, the draft_pages rows and the upload_events row do nothing that another upload or the delete reads, so the model leaves them out.",
+    "One account: the check that a custom URL or a Draft belongs to another account is not part of this claim.",
+    "newDraftId and newInternalId never give the same id twice."
+  ],
+  "notCovered": [
+    "What happens after the third retry. With two uploads and one delete no upload starts again more than once, so the 409 \"That custom URL was just taken\" that is left for the end of the retries is never reached.",
+    "Three or more uploads at once, and more than one Draft or custom URL at the start.",
+    "Disabling a Draft, favouriting it, and a group sharing it.",
+    "The HTTP handler around storeUpload: the custom-urls flag, the HTML Policy and the size limits.",
+    "A client that sends the same upload again after a lost reply. The content hash makes a resend of the current Page unchanged, unless another upload landed in between.",
+    "Objects in the store: an upload that is refused or starts again after storage.put leaves its objects behind, and nothing reads them."
+  ],
+  "map": [
+    {
+      "model": "FindBySlug",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "WHERE slug = ${slug} AND deleted_at IS NULL"
+    },
+    {
+      "model": "FindOwned",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "WHERE id = ${id} AND account_id = ${key.accountId} AND deleted_at IS NULL"
+    },
+    {
+      "model": "ReadCurrent",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "SELECT id, version_number, content_hash FROM draft_versions WHERE id = ${existing.current_version_id}"
+    },
+    {
+      "model": "NextNumber",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "SELECT COALESCE(MAX(version_number), 0) + 1 AS next_version"
+    },
+    {
+      "model": "InsertDraft",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "INSERT INTO drafts (id, account_id, title"
+    },
+    {
+      "model": "InsertDraft",
+      "code": "apps/server/src/db/migrations/0001_initial.ts",
+      "anchor": "CREATE UNIQUE INDEX drafts_slug_idx ON drafts(slug)"
+    },
+    {
+      "model": "InsertVersion",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "INSERT INTO draft_versions ("
+    },
+    {
+      "model": "InsertVersion",
+      "code": "apps/server/src/db/migrations/0001_initial.ts",
+      "anchor": "UNIQUE (draft_id, version_number)"
+    },
+    {
+      "model": "SetCurrent",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "SET current_version_id = ${versionId},"
+    },
+    {
+      "model": "Commit",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "return yield* sql.withTransaction(store)"
+    },
+    {
+      "model": "Delete",
+      "code": "apps/server/src/domain/drafts.ts",
+      "anchor": "SET deleted_at = now(), slug = NULL, updated_at = now()"
+    },
+    {
+      "model": "InsertDraft",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "Effect.retry({ times: slugRaceRetries, while: lostSlugRace })"
+    },
+    {
+      "model": "SetCurrent",
+      "code": "apps/server/src/domain/uploads.ts",
+      "anchor": "Effect.retry({ times: slugRaceRetries, while: lostSlugRace })"
+    }
+  ],
+  "breaks": [
+    {
+      "name": "the next number skips one",
+      "in": "spec",
+      "find": "Max(NumbersOf(existing[u]) \\cup {0}) + 1",
+      "replace": "Max(NumbersOf(existing[u]) \\cup {0}) + 2",
+      "fails": "VersionsCountUp"
+    },
+    {
+      "name": "a changed upload leaves the old Version current",
+      "in": "spec",
+      "find": "current |-> pend[u].update.current]]",
+      "replace": "current |-> IF existing[u] = None THEN pend[u].update.current ELSE @.current]]",
+      "fails": "ShowsNewest"
+    },
+    {
+      "name": "the reply names the Version before",
+      "in": "spec",
+      "find": "[draft |-> d, number |-> number[u]]]",
+      "replace": "[draft |-> d, number |-> drafts[d].current]]",
+      "fails": "ReceiptIsTrue"
+    },
+    {
+      "name": "the delete does not wait for an upload that holds the Draft",
+      "in": "spec",
+      "find": "  /\\ locks[Old] = None\n",
+      "replace": "",
+      "fails": "NothingStoredOnDeleted"
+    },
+    {
+      "name": "finding the Draft does not lock it",
+      "in": "spec",
+      "find": "  /\\ locks' = [locks EXCEPT ![d] = u]\n  /\\ pc' = [pc EXCEPT ![u] = \"readCurrent\"]",
+      "replace": "  /\\ UNCHANGED locks\n  /\\ pc' = [pc EXCEPT ![u] = \"readCurrent\"]",
+      "fails": "NoUploadFails"
+    },
+    {
+      "name": "a commit keeps its row locks",
+      "in": "spec",
+      "find": "  /\\ pc' = [pc EXCEPT ![u] = \"done\"]\n  /\\ pend' = [pend EXCEPT ![u] = NoPend]\n  /\\ locks' = [d \\in Ids |-> IF locks[d] = u THEN None ELSE locks[d]]",
+      "replace": "  /\\ pc' = [pc EXCEPT ![u] = \"done\"]\n  /\\ pend' = [pend EXCEPT ![u] = NoPend]\n  /\\ UNCHANGED locks",
+      "fails": "Ends"
+    },
+    {
+      "name": "an upload that lost the race for a URL gives up at once",
+      "in": "spec",
+      "find": "IF tries[u] < Retries",
+      "replace": "IF FALSE",
+      "fails": "OwnURLLands"
+    },
+    {
+      "name": "the Draft id lookup takes no row lock",
+      "in": "apps/server/src/domain/uploads.ts",
+      "find": "WHERE id = ${id} AND account_id = ${key.accountId} AND deleted_at IS NULL\n      LIMIT 1\n      FOR UPDATE",
+      "replace": "WHERE id = ${id} AND account_id = ${key.accountId} AND deleted_at IS NULL\n      LIMIT 1",
+      "fails": "bridge"
+    },
+    {
+      "name": "the URL lookup takes no row lock",
+      "in": "apps/server/src/domain/uploads.ts",
+      "find": "WHERE slug = ${slug} AND deleted_at IS NULL\n      LIMIT 1\n      FOR UPDATE",
+      "replace": "WHERE slug = ${slug} AND deleted_at IS NULL\n      LIMIT 1",
+      "fails": "bridge"
+    },
+    {
+      "name": "a deleted Draft can still be found by id",
+      "in": "apps/server/src/domain/uploads.ts",
+      "find": "WHERE id = ${id} AND account_id = ${key.accountId} AND deleted_at IS NULL",
+      "replace": "WHERE id = ${id} AND account_id = ${key.accountId}",
+      "fails": "bridge"
+    },
+    {
+      "name": "the same Page again makes a new Version",
+      "in": "apps/server/src/domain/uploads.ts",
+      "find": "const unchanged = current !== undefined && current.content_hash === validation.contentHash",
+      "replace": "const unchanged = false",
+      "fails": "bridge"
+    },
+    {
+      "name": "the Draft keeps its first Version current",
+      "in": "apps/server/src/domain/uploads.ts",
+      "find": "SET current_version_id = ${versionId},",
+      "replace": "SET current_version_id = COALESCE(current_version_id, ${versionId}),",
+      "fails": "bridge"
+    },
+    {
+      "name": "two Drafts can share a custom URL",
+      "in": "apps/server/src/db/migrations/0001_initial.ts",
+      "find": "CREATE UNIQUE INDEX drafts_slug_idx ON drafts(slug)",
+      "replace": "CREATE INDEX drafts_slug_idx ON drafts(slug)",
+      "fails": "bridge"
+    },
+    {
+      "name": "a deleted Draft keeps its custom URL",
+      "in": "apps/server/src/domain/drafts.ts",
+      "find": "SET deleted_at = now(), slug = NULL, updated_at = now()",
+      "replace": "SET deleted_at = now(), updated_at = now()",
+      "fails": "bridge"
+    },
+    {
+      "name": "an upload that lost the race for a URL is not retried",
+      "in": "apps/server/src/domain/uploads.ts",
+      "find": "    Effect.retry({ times: slugRaceRetries, while: lostSlugRace }),\n",
+      "replace": "",
+      "fails": "bridge"
+    },
+    {
+      "name": "the retry runs inside the transaction that failed",
+      "in": "apps/server/src/domain/uploads.ts",
+      "find": "sql.withTransaction(store).pipe(\n    Effect.retry({ times: slugRaceRetries, while: lostSlugRace }),",
+      "replace": "sql.withTransaction(Effect.retry(store, { times: slugRaceRetries, while: lostSlugRace })).pipe(",
+      "fails": "bridge"
+    }
+  ],
+  "needs": [
+    "Postgres: TEST_DATABASE_URL, as ./scripts/test-db.sh prints it"
+  ],
+  "bridge": "bridge.mjs",
+  "timeout": 900,
+  "covers": [
+    "apps/server/src/db/client.ts",
+    "apps/server/src/db/migrations.ts",
+    "apps/server/src/db/migrations",
+    "apps/server/package.json",
+    "pnpm-lock.yaml"
+  ],
+  "ignores": {
+    "apps/server/src/config.ts": "client.ts imports it for the database URL from the environment; the bridge passes its own URL to layerUrl",
+    "apps/server/src/domain/api-keys.ts": "storeUpload takes only cleanText from it, for titles and metadata that no step reads, and the AuthenticatedKey type",
+    "apps/server/src/domain/hash.ts": "sha256 of extra pages, which the uploads in the bridge do not have",
+    "apps/server/src/domain/ids.ts": "random ids; the claim assumes they never repeat",
+    "apps/server/src/domain/slug.ts": "slugProblem is checked by the HTTP handler before storeUpload runs",
+    "apps/server/src/policy/bounded-parse.ts": "the parser under the HTML Policy, which only gives the bridge each Page's content hash; the bridge checks that the two Pages differ",
+    "apps/server/src/policy/html-policy.ts": "validateUpload only gives the bridge each Page's content hash; the bridge checks that the two Pages differ",
+    "apps/server/src/storage/DraftStorage.ts": "only the service tag: the bridge gives storeUpload its own store, and no step reads the objects"
+  }
+}

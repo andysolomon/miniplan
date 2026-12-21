@@ -241,6 +241,48 @@ describe.skipIf(!hasTestDatabase)("POST /api/uploads", () => {
         assert.deepStrictEqual(event, { event_type: "draft.created", api_key_id: "key_bootstrap", metadata_json: metadata })
       }))
 
+    it.effect("two uploads that name one new Slug at the same time become Versions 1 and 2 of one Draft", () =>
+      Effect.gen(function*() {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`INSERT INTO accounts (id, name, flags) VALUES ('acct_racer', 'Racer', ARRAY['custom-urls'])`
+        const { token } = yield* mintApiKey("acct_racer", "racer")
+        for (let round = 1; round <= 10; round++) {
+          const slug = `race-plan-${round}`
+          const results = yield* Effect.all([
+            upload({ html: page(`Slug race ${round} A`), slug }, token),
+            upload({ html: page(`Slug race ${round} B`), slug }, token)
+          ], { concurrency: 2 })
+          assert.deepStrictEqual(results.map((result) => result.status).sort(), [200, 201], `round ${round}`)
+          assert.deepStrictEqual(results.map((result) => result.body.versionNumber).sort(), [1, 2], `round ${round}`)
+          assert.strictEqual(results[0].body.draftId, results[1].body.draftId, `round ${round}`)
+          assert.deepStrictEqual(results.map((result) => result.body.slug), [slug, slug], `round ${round}`)
+        }
+      }))
+
+    it.effect("two Accounts that name one new Slug at the same time: one gets it, the other is told whose it is", () =>
+      Effect.gen(function*() {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`
+          INSERT INTO accounts (id, name, flags)
+          VALUES ('acct_left', 'Left', ARRAY['custom-urls']), ('acct_right', 'Right', ARRAY['custom-urls'])
+        `
+        const left = yield* mintApiKey("acct_left", "left")
+        const right = yield* mintApiKey("acct_right", "right")
+        for (let round = 1; round <= 10; round++) {
+          const slug = `rival-plan-${round}`
+          const results = yield* Effect.all([
+            upload({ html: page(`Rival ${round} A`), slug }, left.token),
+            upload({ html: page(`Rival ${round} B`), slug }, right.token)
+          ], { concurrency: 2 })
+          assert.deepStrictEqual(results.map((result) => result.status).sort(), [201, 409], `round ${round}`)
+          assert.deepStrictEqual(
+            results.find((result) => result.status === 409)!.body,
+            { ok: false, error: `The custom URL "${slug}" belongs to another account.` },
+            `round ${round}`
+          )
+        }
+      }))
+
     it.effect("a Slug without the custom-urls Flag is refused with 403 before anything is stored", () =>
       Effect.gen(function*() {
         const before = yield* counts
