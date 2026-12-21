@@ -1,0 +1,17 @@
+{
+  "commit": "202cf22",
+  "uncommitted": true,
+  "covered": {
+    "apps/server/package.json": "88438b4bd9987922613e351d4d54d6963fa59de321eaaf26e994c1a752209401",
+    "apps/server/src/db/client.ts": "89483ac99936a9296b01f1f2fcf4c9754008ef6649e59c1f5fb84b7ebead97ad",
+    "apps/server/src/db/migrations.ts": "a086e0d1803441c8d14ba3b4fabc32123a90634d03fbbc6bbe6ce88af8a4e3e4",
+    "apps/server/src/db/migrations/0001_initial.ts": "05705a95c1c4b26d8fcc441833c7836f434e54b57f03eacdc310432cb704a148",
+    "apps/server/src/db/migrations/0002_groups.ts": "91501992056625c59039d30e5de1689ae24bca4871a842608b91f658e381af26",
+    "apps/server/src/db/migrations/0003_group_drafts.ts": "2ea0ce83b2a13da09ae915717bc6e1c0a8c798fadddbd6a6c8d09f0fc36d6b44",
+    "apps/server/src/db/migrations/0004_draft_readings.ts": "8092e126ef5182e50221590935c38be1a89f99928d9e970d147682eee972ee65",
+    "apps/server/src/domain/drafts.ts": "bdffdebdc93313c01d3240b1d8a63bd95d1d6b05dbb8a411619c3a28eb552fd1",
+    "apps/server/src/domain/uploads.ts": "59d5969647d13c862f0e41f0ebcb46bb0a32d45f2060e236d60de85e5ec3552a",
+    "pnpm-lock.yaml": "ffa23925192b0cfb3f5a5a2dd048910a28a4f54a7e4680213865156a85364915"
+  },
+  "claim": "3c8ddcbf4cd8928eba02629acc3f957aa135dd0ccc5c88297956ec02df896185"
+}

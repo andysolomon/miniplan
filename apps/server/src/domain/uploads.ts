@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import { SqlClient, type SqlError } from "effect/sql"
+import { SqlClient, SqlError } from "effect/sql"
 import type { UploadValidation, ValidatedPage } from "../policy/html-policy.ts"
 import { DraftStorage } from "../storage/DraftStorage.ts"
 import { type AuthenticatedKey, cleanText } from "./api-keys.ts"
@@ -69,6 +69,11 @@ interface DraftRow {
 }
 
 const text = (value: unknown, maxLength?: number): string | null => cleanText(value, maxLength) ?? null
+
+const slugRaceRetries = 3
+
+const lostSlugRace = (error: unknown): boolean =>
+  SqlError.isSqlError(error) && error.reason._tag === "UniqueViolation" && error.reason.constraint === "drafts_slug_idx"
 
 export const storeUpload = Effect.fn("storeUpload")(function*(
   validation: UploadValidation,
@@ -232,8 +237,9 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
   })
 
   return yield* sql.withTransaction(store).pipe(
+    Effect.retry({ times: slugRaceRetries, while: lostSlugRace }),
     Effect.catchTag("SqlError", (error): Effect.Effect<never, SqlError.SqlError | UploadRefused> =>
-      error.reason._tag === "UniqueViolation" && error.reason.constraint === "drafts_slug_idx"
+      lostSlugRace(error)
         ? Effect.fail(new UploadRefused({ status: 409, error: "That custom URL was just taken. Pick another." }))
         : Effect.fail(error))
   )
