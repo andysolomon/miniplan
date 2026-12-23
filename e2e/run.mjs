@@ -23,9 +23,9 @@ const dotEnv = (() => {
 })()
 
 const apiUrl = (process.argv[2] ?? `http://127.0.0.1:${appEnv.HOST_PORT}`).replace(/\/+$/, "")
-const bootstrapKey = dotEnv.POSTPLAN_BOOTSTRAP_API_KEY
+const bootstrapKey = dotEnv.MINIPLAN_BOOTSTRAP_API_KEY || dotEnv.POSTPLAN_BOOTSTRAP_API_KEY
 if (!bootstrapKey) {
-  console.error("e2e: POSTPLAN_BOOTSTRAP_API_KEY is missing from .env. Run `pnpm env:gen`, then `pnpm infra:up`.")
+  console.error("e2e: MINIPLAN_BOOTSTRAP_API_KEY is missing from .env. Run `pnpm env:gen`, then `pnpm infra:up`.")
   process.exit(1)
 }
 

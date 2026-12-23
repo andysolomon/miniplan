@@ -7,6 +7,10 @@ export function loadLocalEnv(cwd = process.cwd()): void {
   applyFile(resolve(cwd, '../.env'), shellKeys)
 }
 
+export function firstSet(name: string, oldName: string): string | undefined {
+  return process.env[name]?.trim() || process.env[oldName]?.trim() || undefined
+}
+
 export function parseEnv(text: string, file: string): ReadonlyMap<string, string> {
   const entries = new Map<string, string>()
   const lines = text.split(/\r?\n/)

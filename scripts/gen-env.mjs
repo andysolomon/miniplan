@@ -14,8 +14,9 @@ const generators = {
   GARAGE_RPC_SECRET: () => hex(32),
   AWS_ACCESS_KEY_ID: () => `GK${hex(12)}`,
   AWS_SECRET_ACCESS_KEY: () => hex(32),
-  POSTPLAN_BOOTSTRAP_API_KEY: () => `MP_${randomBytes(32).toString("base64url")}`
+  MINIPLAN_BOOTSTRAP_API_KEY: () => `MP_${randomBytes(32).toString("base64url")}`
 }
+const oldNames = { POSTPLAN_BOOTSTRAP_API_KEY: "MINIPLAN_BOOTSTRAP_API_KEY" }
 
 const existing = existsSync(file) ? readFileSync(file, "utf8") : ""
 const lines = existing === "" ? [] : existing.replace(/\r?\n$/, "").split(/\r?\n/)
@@ -27,7 +28,10 @@ const keyOf = (line) => {
 }
 
 const added = []
-const filled = new Set()
+const filled = new Set(
+  lines.map(keyOf).filter((entry) => entry !== undefined && entry.key in oldNames && entry.value !== "")
+    .map((entry) => oldNames[entry.key])
+)
 for (let index = 0; index < lines.length; index++) {
   const entry = keyOf(lines[index])
   if (entry === undefined || !(entry.key in generators)) continue

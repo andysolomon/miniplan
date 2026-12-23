@@ -31,7 +31,7 @@ export const memoryStorage = () => {
 export const testServer = (storage: Layer.Layer<DraftStorage>, env?: Record<string, string>) => {
   const bootstrapKey = randomToken(32)
   const start = Layer.effectDiscard(prepareDatabase).pipe(
-    Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { POSTPLAN_BOOTSTRAP_API_KEY: bootstrapKey } })))
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MINIPLAN_BOOTSTRAP_API_KEY: bootstrapKey } })))
   )
   const routes = env === undefined
     ? AppRoutes

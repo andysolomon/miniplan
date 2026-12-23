@@ -18,7 +18,7 @@ const bootstrapKey = randomToken(32)
 const MiB = 1024 * 1024
 
 const start = prepareDatabase.pipe(
-  Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { POSTPLAN_BOOTSTRAP_API_KEY: bootstrapKey } })))
+  Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MINIPLAN_BOOTSTRAP_API_KEY: bootstrapKey } })))
 )
 
 const TestServer = HttpRouter.serve(AppRoutes, { disableLogger: true, disableListenLog: true }).pipe(
@@ -29,13 +29,14 @@ const TestServer = HttpRouter.serve(AppRoutes, { disableLogger: true, disableLis
 
 const check = (
   body: unknown,
-  { contentType = "application/json", key = bootstrapKey as string | null } = {}
+  { contentType = "application/json", key = bootstrapKey as string | null, userAgent = "miniplan/0.1.0" } = {}
 ) =>
   Effect.gen(function*() {
     let request = HttpClientRequest.post("/api/check").pipe(
       HttpClientRequest.bodyText(typeof body === "string" ? body : JSON.stringify(body), contentType)
     )
     if (key !== null) request = HttpClientRequest.bearerToken(request, key)
+    request = HttpClientRequest.setHeader(request, "user-agent", userAgent)
     const response = yield* HttpClient.execute(request)
     return { status: response.status, body: (yield* response.json) as Record<string, any> }
   })
@@ -170,22 +171,30 @@ describe.skipIf(!hasTestDatabase)("POST /api/check", () => {
         assert.deepStrictEqual(json.body, { ok: false, error, errors: [error] })
       }))
 
-    it.effect("no key and a rejected key get upstream's Upload 401s", () =>
-      Effect.gen(function*() {
-        const none = yield* check({ html: "<form>" }, { key: null })
-        assert.strictEqual(none.status, 401)
-        assert.deepStrictEqual(none.body, {
-          ok: false,
-          error: "Uploads need an account. Run `postplan auth login`, then try again."
-        })
+    for (
+      const [userAgent, cli] of [
+        ["miniplan/0.1.0", "miniplan"],
+        ["curl/8.17.0", "miniplan"],
+        ["postplan/0.0.6", "postplan"]
+      ] as const
+    ) {
+      it.effect(`no key and a rejected key tell ${userAgent} to run ${cli} auth login`, () =>
+        Effect.gen(function*() {
+          const none = yield* check({ html: "<form>" }, { key: null, userAgent })
+          assert.strictEqual(none.status, 401)
+          assert.deepStrictEqual(none.body, {
+            ok: false,
+            error: `Uploads need an account. Run \`${cli} auth login\`, then try again.`
+          })
 
-        const rejected = yield* check({}, { key: randomToken(32) })
-        assert.strictEqual(rejected.status, 401)
-        assert.deepStrictEqual(rejected.body, {
-          ok: false,
-          error: "API key was rejected. Run `postplan auth login` for a new key."
-        })
-      }))
+          const rejected = yield* check({}, { key: randomToken(32), userAgent })
+          assert.strictEqual(rejected.status, 401)
+          assert.deepStrictEqual(rejected.body, {
+            ok: false,
+            error: `API key was rejected. Run \`${cli} auth login\` for a new key.`
+          })
+        }))
+    }
 
     it.effect("a body that is not a JSON object or array is a 400 with the parser's message", () =>
       Effect.gen(function*() {

@@ -6,7 +6,7 @@ import { HttpServerRequest } from "effect/http"
 import { HttpApiMiddleware, HttpApiSecurity } from "effect/http-api"
 import { SqlClient } from "effect/sql"
 import { type AuthenticatedKey, findApiKeyByToken } from "../domain/api-keys.ts"
-import { internal, InternalServerError, Unauthorized, UploadUnauthorized } from "./errors.ts"
+import { cliOf, internal, InternalServerError, Unauthorized, UploadUnauthorized } from "./errors.ts"
 
 export class CurrentApiKey extends Context.Service<CurrentApiKey, AuthenticatedKey>()("miniplan/http/CurrentApiKey") {}
 
@@ -53,7 +53,8 @@ export const UploadAuthorizationLive = Layer.effect(
         const key = yield* authenticate(sql, credential)
         if (key === undefined) {
           const request = yield* HttpServerRequest.HttpServerRequest
-          return yield* (request.headers.authorization ? UploadUnauthorized.rejected() : UploadUnauthorized.noKey())
+          const cli = cliOf(request.headers["user-agent"])
+          return yield* (request.headers.authorization ? UploadUnauthorized.rejected(cli) : UploadUnauthorized.noKey(cli))
         }
         return yield* Effect.provideService(httpEffect, CurrentApiKey, key)
       })

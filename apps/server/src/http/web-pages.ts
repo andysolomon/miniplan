@@ -97,10 +97,10 @@ const webPage = (title: string, body: string, header = "") =>
 </html>`
 
 const webSignInUnavailable =
-  "Web sign-in is not configured on this deployment (POSTPLAN_SESSION_SECRET / POSTPLAN_PUBLIC_BASE_URL)."
+  "Web sign-in is not configured on this deployment."
 
 export const signInProblemPage = webPage(
-  "Sign-in problem — Postplan",
+  "Sign-in problem — miniplan",
   `
       <main class="narrow center">
         <h1>Sign-in problem</h1>
