@@ -6,7 +6,7 @@ import { hasTestDatabase } from "./helpers/database.ts"
 import { memoryStorage, testServer } from "./helpers/server.ts"
 
 const webSignInUnavailable =
-  "Web sign-in is not configured on this deployment (POSTPLAN_SESSION_SECRET / POSTPLAN_PUBLIC_BASE_URL)."
+  "Web sign-in is not configured on this deployment."
 
 const { layer: TestServer } = testServer(memoryStorage().layer, {})
 
@@ -53,7 +53,7 @@ describe.skipIf(!hasTestDatabase)("web routes and the home page", () => {
         ["POST", "/join/abc"]
       ] as const
     ) {
-      it.effect(`${method} ${path} is 503 with upstream's sign-in problem page`, () =>
+      it.effect(`${method} ${path} is 503 with the sign-in problem page`, () =>
         Effect.gen(function*() {
           const { headers, status, text } = yield* send(method, path)
           assert.strictEqual(status, 503)

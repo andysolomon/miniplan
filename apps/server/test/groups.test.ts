@@ -13,7 +13,7 @@ const publicHost = "plans.example.test"
 
 const { bootstrapKey, layer: TestServer } = testServer(memoryStorage().layer, {
   MINIPLAN_KEY_PAGE: "open",
-  POSTPLAN_PUBLIC_BASE_URL: `https://${publicHost}`
+  MINIPLAN_PUBLIC_BASE_URL: `https://${publicHost}`
 })
 
 const remote = { "x-forwarded-proto": "https", "x-forwarded-for": "100.64.0.9" }

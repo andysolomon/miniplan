@@ -26,7 +26,7 @@ export const provideSecrets = (
     const accessKeyId = yield* required('AWS_ACCESS_KEY_ID')
     const secretAccessKey = yield* required('AWS_SECRET_ACCESS_KEY')
     const rpcSecret = yield* required('GARAGE_RPC_SECRET')
-    const bootstrapApiKey = yield* required('POSTPLAN_BOOTSTRAP_API_KEY')
+    const bootstrapApiKey = yield* required('MINIPLAN_BOOTSTRAP_API_KEY', 'POSTPLAN_BOOTSTRAP_API_KEY')
 
     const { user, database } = config.postgres
     const databaseUrl = Redacted.make(
@@ -56,7 +56,7 @@ export const provideSecrets = (
       DATABASE_URL: databaseUrl,
       AWS_ACCESS_KEY_ID: accessKeyId,
       AWS_SECRET_ACCESS_KEY: secretAccessKey,
-      POSTPLAN_BOOTSTRAP_API_KEY: bootstrapApiKey,
+      MINIPLAN_BOOTSTRAP_API_KEY: bootstrapApiKey,
     })
 
     const names = {
@@ -78,15 +78,16 @@ export const provideSecrets = (
     return { ...names, tunnelSecretName: tunnelSecret.name } satisfies ResolvedSecrets
   })
 
-const required = (key: string) =>
-  Config.Redacted(key).pipe(
-    Config.option,
-    Effect.flatMap((value) =>
-      Option.isSome(value) && Redacted.value(value.value).length > 0
-        ? Effect.succeed(value.value)
-        : Effect.die(new Error(`${key} is missing from .env. Run \`node scripts/gen-env.mjs\` (pnpm infra:up does).`)),
-    ),
-  )
+export const required = (key: string, oldKey?: string) =>
+  Effect.gen(function* () {
+    for (const name of oldKey === undefined ? [key] : [key, oldKey]) {
+      const value = yield* Config.option(Config.Redacted(name))
+      if (Option.isSome(value) && Redacted.value(value.value).trim().length > 0) return value.value
+    }
+    return yield* Effect.die(
+      new Error(`${key} is missing from .env. Run \`node scripts/gen-env.mjs\` (pnpm infra:up does).`),
+    )
+  })
 
 const secret = (
   id: string,

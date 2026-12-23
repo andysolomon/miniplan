@@ -199,14 +199,14 @@ describe("HTML Policy: warnings and bookkeeping", () => {
       level: "error",
       code: "blocked-tag",
       message: "Blocked <form> tag.",
-      fix: "Forms cannot submit on Postplan. Use inputs without a <form> wrapper.",
+      fix: "Forms cannot submit on miniplan. Use inputs without a <form> wrapper.",
       line: 8,
       column: 1,
       count: 3
     }])
     assert.strictEqual(
       formatIssue(issues[0]!),
-      "line 8:1: Blocked <form> tag. (3 places) Fix: Forms cannot submit on Postplan. Use inputs without a <form> wrapper."
+      "line 8:1: Blocked <form> tag. (3 places) Fix: Forms cannot submit on miniplan. Use inputs without a <form> wrapper."
     )
   })
 

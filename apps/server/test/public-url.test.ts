@@ -5,7 +5,7 @@ const configured = { publicBaseUrl: "http://127.0.0.1:4210", requestBaseUrl: "ht
 const unset = { publicBaseUrl: undefined, requestBaseUrl: "http://10.0.0.5:3000" }
 
 describe("public URLs", () => {
-  it("builds the Draft URLs on POSTPLAN_PUBLIC_BASE_URL", () => {
+  it("builds the Draft URLs on MINIPLAN_PUBLIC_BASE_URL", () => {
     expect(getDraftPublicUrl("abcdefghijkl", configured)).toBe("http://127.0.0.1:4210/d/abcdefghijkl")
     expect(getDraftRawUrl("abcdefghijkl", configured)).toBe("http://127.0.0.1:4210/d/abcdefghijkl/raw")
     expect(getDraftVersionUrl("abcdefghijkl", 3, false, configured)).toBe("http://127.0.0.1:4210/d/abcdefghijkl/v/3")

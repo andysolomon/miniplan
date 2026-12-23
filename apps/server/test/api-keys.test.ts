@@ -16,7 +16,7 @@ import { hasTestDatabase, TestDatabaseLive } from "./helpers/database.ts"
 const bootstrapKey = randomToken(32)
 
 const start = prepareDatabase.pipe(
-  Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { POSTPLAN_BOOTSTRAP_API_KEY: bootstrapKey } })))
+  Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MINIPLAN_BOOTSTRAP_API_KEY: bootstrapKey } })))
 )
 
 const TestServer = HttpRouter.serve(AppRoutes, { disableLogger: true, disableListenLog: true }).pipe(

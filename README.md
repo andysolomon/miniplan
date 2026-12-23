@@ -71,7 +71,7 @@ To open Drafts on a phone or another machine on your tailnet, proxy the port wit
 
 ```sh
 tailscale serve --bg --https=8477 http://127.0.0.1:4210
-echo 'POSTPLAN_PUBLIC_BASE_URL=https://<machine>.<tailnet>.ts.net:8477' >> .env
+echo 'MINIPLAN_PUBLIC_BASE_URL=https://<machine>.<tailnet>.ts.net:8477' >> .env
 pnpm infra:up
 ```
 
@@ -105,7 +105,7 @@ http://127.0.0.1:4210/dashboard, "My drafts", lists the Bootstrap Account's Draf
 
 http://127.0.0.1:4210/groups is Greatplan: make a Group there, then make an invite link for each person. A link works once, for 7 days. Whoever opens it gives a name, becomes a Member with an Account of their own, and stays signed in on that browser for a year. A lost browser needs a new invite, which makes a new Account.
 
-Invite links use `POSTPLAN_PUBLIC_BASE_URL` when it is set, so set it before you invite someone on another machine (see `tailscale serve` below). On that address `/groups` and the key page ask for a session, and the dashboard does not open at all: only a browser on the machine itself, with no session, acts as the owner. The server counts a request as from the machine itself when its `Host` is loopback and it has none of `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP` and `Forwarded`. `tailscale serve` adds them. **A proxy that adds none of them, such as nginx with its defaults, makes every visitor the owner**, so do not put one in front.
+Invite links use `MINIPLAN_PUBLIC_BASE_URL` when it is set, so set it before you invite someone on another machine (see `tailscale serve` below). On that address `/groups` and the key page ask for a session, and the dashboard does not open at all: only a browser on the machine itself, with no session, acts as the owner. The server counts a request as from the machine itself when its `Host` is loopback and it has none of `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP` and `Forwarded`. `tailscale serve` adds them. **A proxy that adds none of them, such as nginx with its defaults, makes every visitor the owner**, so do not put one in front.
 
 Share a Draft with a Group from the CLI, with a key of the Account that owns the Draft:
 
@@ -127,12 +127,12 @@ The `keyPage` switch turns the Group pages on and off too.
 
 The CLI reads `POSTPLAN_API_URL` and `POSTPLAN_API_KEY`. Pass both on each call. Do not run `postplan auth set` or `postplan auth login` against miniplan: both write `~/.postplan/credentials.json` and would replace the credentials you use for the real Postplan.
 
-Get a key from the "Connect your CLI" page at http://127.0.0.1:4210/cli/auth: press "Generate a new miniplan API key" and copy it. Minted keys start with `MP_`. Give the key a name of up to 60 characters, such as "builder", or leave the name empty to get `CLI · <date>`. Revoke keys on the same page. For a Member whose browser is signed in through an Invite, the page makes, lists and revokes the API Keys of their own Account only. A session that is expired or unknown gets "Open your invite link". Without a session the page acts as the Bootstrap Account on the machine itself only; through a proxy it answers "Open your invite link". It is switched on with `keyPage: true` in `infra/app.config.ts`, and only while `publish` is `"none"`: then it is reachable on loopback, and on your tailnet if you set up `tailscale serve` as below. It answers only on loopback and the `POSTPLAN_PUBLIC_BASE_URL` host, and refuses cross-site requests.
+Get a key from the "Connect your CLI" page at http://127.0.0.1:4210/cli/auth: press "Generate a new miniplan API key" and copy it. Minted keys start with `MP_`. Give the key a name of up to 60 characters, such as "builder", or leave the name empty to get `CLI · <date>`. Revoke keys on the same page. For a Member whose browser is signed in through an Invite, the page makes, lists and revokes the API Keys of their own Account only. A session that is expired or unknown gets "Open your invite link". Without a session the page acts as the Bootstrap Account on the machine itself only; through a proxy it answers "Open your invite link". It is switched on with `keyPage: true` in `infra/app.config.ts`, and only while `publish` is `"none"`: then it is reachable on loopback, and on your tailnet if you set up `tailscale serve` as below. It answers only on loopback and the `MINIPLAN_PUBLIC_BASE_URL` host, and refuses cross-site requests.
 
 Or mint one with the Bootstrap Key from `.env`:
 
 ```sh
-BOOTSTRAP=$(sed -n 's/^POSTPLAN_BOOTSTRAP_API_KEY=//p' .env)
+BOOTSTRAP=$(sed -nE 's/^(MINI|POST)PLAN_BOOTSTRAP_API_KEY=//p' .env)
 curl -s -X POST http://127.0.0.1:4210/api/api-keys \
   -H "Authorization: Bearer $BOOTSTRAP" -H 'Content-Type: application/json' \
   -d '{"name":"my laptop"}'
@@ -183,7 +183,7 @@ These fail the way upstream fails when the feature is switched off, so the CLI r
 | loopback node port, path URLs | an ingress or tunnel, and a wildcard draft domain |
 | registry on `localhost:5030` | a hosted container registry |
 
-The server reads upstream's variable names (`DATABASE_URL`, `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`, `AWS_DEFAULT_REGION`, `POSTPLAN_BOOTSTRAP_API_KEY`, `POSTPLAN_PUBLIC_BASE_URL`) and reaches storage only through one Effect service, so each swap is a change of values.
+The server is configured by variables alone (`DATABASE_URL`, `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`, `AWS_DEFAULT_REGION`, `MINIPLAN_BOOTSTRAP_API_KEY`, `MINIPLAN_PUBLIC_BASE_URL`; the last two are still read under their old `POSTPLAN_` names) and reaches storage only through one Effect service, so each swap is a change of values.
 
 ## License
 
