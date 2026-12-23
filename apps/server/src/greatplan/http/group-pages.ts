@@ -1,5 +1,5 @@
 import { type GroupRow, inviteDays, type InviteRow, maxNameLength, type MemberRow } from "../domain/groups.ts"
-import { escapeHtml } from "./web-pages.ts"
+import { escapeHtml } from "../../http/web-pages.ts"
 
 export interface Viewer {
   readonly accountId: string

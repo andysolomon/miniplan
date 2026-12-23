@@ -3,8 +3,8 @@ import * as Effect from "effect/Effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { describe } from "vitest"
-import { hasTestDatabase } from "./helpers/database.ts"
-import { memoryStorage, page, postUpload, testServer } from "./helpers/server.ts"
+import { hasTestDatabase } from "../helpers/database.ts"
+import { memoryStorage, page, postUpload, testServer } from "../helpers/server.ts"
 
 const { bootstrapKey, layer: TestServer } = testServer(memoryStorage().layer, { MINIPLAN_KEY_PAGE: "open" })
 

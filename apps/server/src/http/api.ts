@@ -17,8 +17,8 @@ import {
   listAccountDrafts,
   setDraftFavorite
 } from "../domain/drafts.ts"
-import { maxNoteLength, noteText, shareDraft, unshareDraft } from "../domain/group-drafts.ts"
-import { accountGroups } from "../domain/groups.ts"
+import { maxNoteLength, noteText, shareDraft, unshareDraft } from "../greatplan/domain/group-drafts.ts"
+import { accountGroups } from "../greatplan/domain/groups.ts"
 import { getDraftPublicUrl, getDraftRawUrl, getDraftVersionUrl, getRequestBaseUrl } from "../domain/public-url.ts"
 import { normalizeSlug } from "../domain/slug.ts"
 import { slugRequestProblem, storeUpload, uploadFields, UploadRefused } from "../domain/uploads.ts"
