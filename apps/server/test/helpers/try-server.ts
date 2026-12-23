@@ -11,7 +11,7 @@ import { memoryStorage } from "./server.ts"
 const port = Number(process.env.PORT ?? 4299)
 
 const env = {
-  POSTPLAN_BOOTSTRAP_API_KEY: process.env.POSTPLAN_BOOTSTRAP_API_KEY ?? "MP_try_server",
+  MINIPLAN_BOOTSTRAP_API_KEY: process.env.MINIPLAN_BOOTSTRAP_API_KEY ?? "MP_try_server",
   MINIPLAN_KEY_PAGE: "open"
 }
 

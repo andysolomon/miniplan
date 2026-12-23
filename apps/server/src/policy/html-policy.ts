@@ -56,7 +56,7 @@ export interface UploadValidation {
 
 const EMBED_FIX = "Link to the page instead of embedding it."
 const BLOCKED_TAGS = new Map([
-  ["form", "Forms cannot submit on Postplan. Use inputs without a <form> wrapper."],
+  ["form", "Forms cannot submit on miniplan. Use inputs without a <form> wrapper."],
   ["iframe", EMBED_FIX],
   ["object", EMBED_FIX],
   ["embed", EMBED_FIX],
@@ -122,31 +122,31 @@ const SANDBOX_APIS = [
   {
     code: "sandbox-storage",
     pattern: /\b(localStorage|sessionStorage|indexedDB)\b/,
-    message: "Scripts use browser storage, which throws in the Postplan sandbox.",
+    message: "Scripts use browser storage, which throws in the miniplan sandbox.",
     fix: "Keep state in memory or in location.hash."
   },
   {
     code: "sandbox-cookie",
     pattern: /\bdocument\.cookie\b/,
-    message: "Scripts use document.cookie, which throws in the Postplan sandbox.",
+    message: "Scripts use document.cookie, which throws in the miniplan sandbox.",
     fix: "Keep state in memory or in location.hash."
   },
   {
     code: "sandbox-network",
     pattern: /\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b/,
-    message: "Scripts make network requests, which the Postplan sandbox blocks.",
+    message: "Scripts make network requests, which the miniplan sandbox blocks.",
     fix: "Inline the data in the page, for example in a <script type=\"application/json\"> block."
   },
   {
     code: "sandbox-dialog",
     pattern: /\b(alert|confirm|prompt)\s*\(/,
-    message: "Scripts use alert/confirm/prompt, which do nothing in the Postplan sandbox.",
+    message: "Scripts use alert/confirm/prompt, which do nothing in the miniplan sandbox.",
     fix: "Show messages in the page instead."
   },
   {
     code: "sandbox-worker",
     pattern: /\bnew\s+(Shared)?Worker\b/,
-    message: "Scripts start workers, which the Postplan sandbox blocks.",
+    message: "Scripts start workers, which the miniplan sandbox blocks.",
     fix: "Run the code on the main thread."
   }
 ] as const
@@ -254,7 +254,7 @@ export function validateHtml(
       ]
       for (const [name, value] of references) {
         if (value && isLocalReference(value)) {
-          issues.warning("relative-asset", `"${value}" will not load. Postplan only hosts HTML pages.`, {
+          issues.warning("relative-asset", `"${value}" will not load. miniplan only hosts HTML pages.`, {
             node,
             attr: name,
             fix: "Upload the file (for example with file-upload) and use its https URL, or inline it as a data: URL."
@@ -332,7 +332,7 @@ export function validateHtml(
   }
 
   if (!title) {
-    issues.warning("no-title", "No <title> found; Postplan will use a generic title.")
+    issues.warning("no-title", "No <title> found; miniplan will use a generic title.")
   }
 
   return result({ issues, title, hasScripts, bytes, externalImageHosts: [...externalImageHosts].sort() })

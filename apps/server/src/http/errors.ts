@@ -11,13 +11,18 @@ export class Unauthorized extends Schema.Error<Unauthorized>("Unauthorized")(fie
   static readonly missingOrInvalid = () => new Unauthorized({ error: "Missing or invalid API key." })
 }
 
+export type Cli = "miniplan" | "postplan"
+
+export const cliOf = (userAgent: string | undefined): Cli =>
+  userAgent?.startsWith("postplan/") ? "postplan" : "miniplan"
+
 export class UploadUnauthorized
   extends Schema.Error<UploadUnauthorized>("UploadUnauthorized")(fields, { httpApiStatus: 401 })
 {
-  static readonly noKey = () =>
-    new UploadUnauthorized({ error: "Uploads need an account. Run `postplan auth login`, then try again." })
-  static readonly rejected = () =>
-    new UploadUnauthorized({ error: "API key was rejected. Run `postplan auth login` for a new key." })
+  static readonly noKey = (cli: Cli) =>
+    new UploadUnauthorized({ error: `Uploads need an account. Run \`${cli} auth login\`, then try again.` })
+  static readonly rejected = (cli: Cli) =>
+    new UploadUnauthorized({ error: `API key was rejected. Run \`${cli} auth login\` for a new key.` })
 }
 
 export class BadRequest extends Schema.Error<BadRequest>("BadRequest")(fields, { httpApiStatus: 400 }) {}

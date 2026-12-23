@@ -1,4 +1,14 @@
 import * as Config from "effect/Config"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+
+const firstSet = <A>(current: Config.Config<A>, old: Config.Config<A>, text: (value: A) => string) =>
+  Config.all({ current: Config.option(current), old: Config.option(old) }).pipe(
+    Config.map(({ current, old }) => {
+      const isSet = Option.filter((value: A) => text(value).trim() !== "")
+      return Option.orElse(isSet(current), () => isSet(old))
+    })
+  )
 
 export const serverOptions = {
   host: Config.String("HOST").pipe(Config.withDefault("0.0.0.0")),
@@ -16,7 +26,11 @@ export const storageOptions = Config.all({
   forcePathStyle: Config.Boolean("AWS_S3_FORCE_PATH_STYLE").pipe(Config.withDefault(true))
 })
 
-export const bootstrapApiKey = Config.Redacted("POSTPLAN_BOOTSTRAP_API_KEY").pipe(Config.option)
+export const bootstrapApiKey = firstSet(
+  Config.Redacted("MINIPLAN_BOOTSTRAP_API_KEY"),
+  Config.Redacted("POSTPLAN_BOOTSTRAP_API_KEY"),
+  Redacted.value
+)
 
 export const uploadLimits = Config.all({
   accountBytes: Config.Int("MAX_ACCOUNT_HTML_BYTES").pipe(Config.withDefault(4 * 1024 * 1024)),
@@ -26,7 +40,11 @@ export const uploadLimits = Config.all({
 
 export type UploadLimits = Config.Success<typeof uploadLimits>
 
-export const publicBaseUrl = Config.String("POSTPLAN_PUBLIC_BASE_URL").pipe(Config.option)
+export const publicBaseUrl = firstSet(
+  Config.String("MINIPLAN_PUBLIC_BASE_URL"),
+  Config.String("POSTPLAN_PUBLIC_BASE_URL"),
+  (value) => value
+)
 
 export const keyPage = Config.String("MINIPLAN_KEY_PAGE").pipe(
   Config.withDefault("off"),

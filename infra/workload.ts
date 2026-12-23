@@ -2,6 +2,7 @@ import * as Kubernetes from '@alchemy.run/kubernetes'
 import type { LocalCluster } from '@alchemy.run/kubernetes'
 import * as Effect from 'effect/Effect'
 import type { AppConfig } from './app.config.ts'
+import { firstSet } from './env.ts'
 import type { Namespace } from './namespace.ts'
 import type { Garage } from './garage.ts'
 import type { ResolvedSecrets } from './secrets.ts'
@@ -115,7 +116,7 @@ function rollout(config: AppConfig): Record<string, unknown> {
 }
 
 function publicBaseUrl(config: AppConfig): string | undefined {
-  const configured = process.env.POSTPLAN_PUBLIC_BASE_URL?.trim()
+  const configured = firstSet('MINIPLAN_PUBLIC_BASE_URL', 'POSTPLAN_PUBLIC_BASE_URL')
   if (configured) return configured
   return config.publish === 'none' ? `http://127.0.0.1:${config.hostPort}` : undefined
 }
@@ -129,7 +130,7 @@ function containerEnv(config: AppConfig, garage: Garage): Array<{ name: string; 
     ['AWS_DEFAULT_REGION', garage.region],
     ...(publicBaseUrl(config) === undefined
       ? []
-      : [['POSTPLAN_PUBLIC_BASE_URL', publicBaseUrl(config)!] as const]),
+      : [['MINIPLAN_PUBLIC_BASE_URL', publicBaseUrl(config)!] as const]),
     ...(config.keyPage && config.publish === 'none' ? [['MINIPLAN_KEY_PAGE', 'open'] as const] : []),
     ...Object.entries(config.env),
   ])
