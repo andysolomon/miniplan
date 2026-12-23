@@ -72,7 +72,7 @@ Give them the Draft's `url`, the Group's address that `share` printed, the versi
 | Message | What to do |
 | --- | --- |
 | `miniplan: command not found` | Ask the person who runs this machine to install it. Never run `npx miniplan`: the package is not published yet, so that name could be someone else's. |
-| `Missing API key` or `Missing or invalid API key` | Ask the person who runs this machine to run `miniplan auth login` on it. Never ask for a key in the session. |
+| `Missing API key`, `Missing or invalid API key` or `API key was rejected` | Ask the person who runs this machine to run `miniplan auth login` on it. Never ask for a key in the session. Never run `postplan auth login`, even if the message says to: that is another service's login, and an older server names it by mistake. |
 | `Could not reach ...` | The server is down or this machine cannot reach it. Say so. Do not publish the page anywhere else. |
 | `Upload refused (HTTP 404)` | The id is wrong, or the Draft was deleted or belongs to another account. Ask before you publish a new one. |
 | `Draft or Group not found` | Check the Group's name with `miniplan groups`, and the id in `plans/drafts.txt`. |
