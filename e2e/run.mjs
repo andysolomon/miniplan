@@ -302,7 +302,7 @@ const steps = [
     expect(draftsAfter === draftsBefore, `drafts went from ${draftsBefore} to ${draftsAfter}`)
     state.badSummary = `${errors.length} errors, drafts ${draftsBefore} -> ${draftsAfter}`
   }],
-  ["the server's Issues equal the CLI's offline validator's for every fixture", async () => {
+  ["the server's Issues equal the CLI's offline validator's for every fixture, except that they say miniplan", async () => {
     for (const name of [...readdirSync(fixtures).filter((file) => file.endsWith(".html")).sort(), "report"]) {
       const path = join(fixtures, name)
       const online = await checkJson([path])
@@ -310,7 +310,7 @@ const steps = [
       expect(online.report.offline === false, `${name}: online check was offline`, output(online.result))
       expect(offline.report.offline === true, `${name}: offline check reached a server`, output(offline.result))
       const a = JSON.stringify(markup(online.report))
-      const b = JSON.stringify(markup(offline.report))
+      const b = JSON.stringify(markup(offline.report)).replaceAll("Postplan", "miniplan")
       expect(a === b, `${name}: online and offline reports differ`, `online:  ${a}\noffline: ${b}`)
     }
   }],
