@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { help, type Io, run } from "../src/cli.ts"
 import { formatBytes, formatIssue, parseDraftRef, shellQuote, timeAgo } from "../src/format.ts"
 import { parseRemote, readUploadSource } from "../src/source.ts"
-import { defaultApiUrl, findDraftBinding, readAuth, saveCredentials, saveDraftBinding } from "../src/state.ts"
+import { defaultApiUrl, findDraftBinding, pendingUploadKey, readAuth, saveCredentials, saveDraftBinding } from "../src/state.ts"
 
 let home: string
 let work: string
@@ -47,12 +47,14 @@ interface Seen {
   readonly method: string
   readonly url: string
   readonly auth: string | undefined
+  readonly uploadKey?: string | undefined
   readonly body: any
 }
 
 let server: Server
 let apiUrl: string
 let seen: Array<Seen> = []
+let loseReply = false
 const goodKey = "MP_good"
 
 const readBody = async (request: IncomingMessage) => {
@@ -66,7 +68,9 @@ beforeAll(async () => {
   server = createServer(async (request, response) => {
     const body = await readBody(request)
     const auth = request.headers.authorization
-    seen.push({ method: request.method!, url: request.url!, auth, body })
+    const uploadKey = request.headers["idempotency-key"] as string | undefined
+    seen.push({ method: request.method!, url: request.url!, auth, body, ...(uploadKey === undefined ? {} : { uploadKey }) })
+    if (loseReply) return void request.socket.destroy()
     const send = (status: number, value: unknown) => {
       response.writeHead(status, { "content-type": "application/json" })
       response.end(JSON.stringify(value))
@@ -137,6 +141,7 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())))
 beforeEach(() => {
   seen = []
+  loseReply = false
 })
 
 describe("run", () => {
@@ -233,6 +238,63 @@ describe("run", () => {
     const fresh = capture()
     expect(await run(["upload", "plan.html", "--api-url", apiUrl, "--new"], fresh.io, "0.0.0")).toBe(0)
     expect(seen[2]!.body.draftId).toBeNull()
+  })
+
+  it("a first upload without a reply is sent again with the same key, edited or refused in between, until its Draft is known", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    const file = path.join(work, "plan.html")
+    const upload = async () => {
+      const result = capture()
+      const code = await run(["upload", "plan.html", "--api-url", apiUrl], result.io, "0.0.0")
+      return { code, text: result.text(), errors: result.errors() }
+    }
+
+    fs.writeFileSync(file, "<p>one</p>")
+    loseReply = true
+    const lost = await upload()
+    expect(lost.code).toBe(1)
+    expect(lost.errors).toContain("Could not reach")
+    loseReply = false
+    fs.writeFileSync(file, "<form></form>")
+    expect((await upload()).errors).toContain("Upload refused (HTTP 422)")
+    fs.writeFileSync(file, "<p>two</p>")
+    expect(await upload()).toMatchObject({ code: 0, errors: "" })
+
+    expect(seen.map((request) => request.body.draftId)).toEqual([null, null, null])
+    expect(seen[0]!.uploadKey).toMatch(/^[0-9a-f-]{36}$/)
+    expect(new Set(seen.map((request) => request.uploadKey)).size).toBe(1)
+
+    expect((await upload()).code).toBe(0)
+    expect(seen[3]!.body.draftId).toBe("abc123def456")
+    expect(seen[3]!.uploadKey).toBeUndefined()
+  })
+
+  it("each path gets its own upload key, and --new and --draft send none", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    loseReply = true
+    for (const name of ["a.html", "b.html"]) {
+      fs.writeFileSync(path.join(work, name), "<p>x</p>")
+      await run(["upload", name, "--api-url", apiUrl], capture().io, "0.0.0")
+    }
+    expect(seen[0]!.uploadKey).toBeDefined()
+    expect(seen[1]!.uploadKey).toBeDefined()
+    expect(seen[0]!.uploadKey).not.toBe(seen[1]!.uploadKey)
+
+    loseReply = false
+    await run(["upload", "a.html", "--api-url", apiUrl, "--new"], capture().io, "0.0.0")
+    await run(["upload", "b.html", "--api-url", apiUrl, "--draft", "abc123def456"], capture().io, "0.0.0")
+    expect(seen.slice(2).map((request) => request.uploadKey)).toEqual([undefined, undefined])
+  })
+
+  it("an upload key that cannot be saved is a warning, and the upload goes ahead", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    fs.writeFileSync(path.join(work, "plan.html"), "<p>x</p>")
+    fs.writeFileSync(path.join(home, ".miniplan"), "in the way")
+    const result = capture()
+    expect(await run(["upload", "plan.html", "--api-url", apiUrl], result.io, "0.0.0")).toBe(0)
+    expect(result.text()).toContain("Uploaded draft")
+    expect(result.errors()).toContain("Warning: could not save a key for this upload, so sending it again may make a second Draft: ")
+    expect(seen[0]!.uploadKey).toBeUndefined()
   })
 
   it("upload with --draft reports the Draft as updated", async () => {
@@ -433,6 +495,16 @@ describe("draft bindings", () => {
     expect(findDraftBinding("http://a", "/x/plan.html")?.draftId).toBe("aaa")
     expect(findDraftBinding("http://b", "/x/plan.html")).toBeNull()
     expect(findDraftBinding("http://a", "/y/plan.html")).toBeNull()
+  })
+
+  it("a waiting upload key is not a Draft, stays the same until one is saved, and is replaced by it", () => {
+    const key = pendingUploadKey("http://a", "/x/new.html")
+    expect(findDraftBinding("http://a", "/x/new.html")).toBeNull()
+    expect(pendingUploadKey("http://a", "/x/new.html")).toBe(key)
+    expect(pendingUploadKey("http://b", "/x/new.html")).not.toBe(key)
+    saveDraftBinding("http://a", "/x/new.html", { draftId: "aaa" })
+    expect(findDraftBinding("http://a", "/x/new.html")).toMatchObject({ draftId: "aaa" })
+    expect(findDraftBinding("http://a", "/x/new.html")).not.toHaveProperty("uploadKey")
   })
 })
 

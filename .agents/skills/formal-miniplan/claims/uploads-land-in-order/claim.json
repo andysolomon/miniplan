@@ -40,7 +40,8 @@
     "Three or more uploads at once, and more than one Draft or custom URL at the start.",
     "Disabling a Draft, favouriting it, and a group sharing it.",
     "The HTTP handler around storeUpload: the custom-urls flag, the HTML Policy and the size limits.",
-    "A client that sends the same upload again after a lost reply. The content hash makes a resend of the current Page unchanged, unless another upload landed in between.",
+    "The Idempotency-Key that a first upload carries: every upload here has none. uploads.test.ts sends two with one key at the same time over HTTP, and lost-reply.test.ts stops the real CLI before its reply and runs it again.",
+    "A client that sends an update to an existing Draft again after a lost reply. The content hash makes a resend of the current Page unchanged, unless another upload landed in between.",
     "Objects in the store: an upload that is refused or starts again after storage.put leaves its objects behind, and nothing reads them."
   ],
   "map": [
@@ -102,12 +103,12 @@
     {
       "model": "InsertDraft",
       "code": "apps/server/src/domain/uploads.ts",
-      "anchor": "Effect.retry({ times: slugRaceRetries, while: lostSlugRace })"
+      "anchor": "Effect.retry({ times: raceRetries, while: lostRace })"
     },
     {
       "model": "SetCurrent",
       "code": "apps/server/src/domain/uploads.ts",
-      "anchor": "Effect.retry({ times: slugRaceRetries, while: lostSlugRace })"
+      "anchor": "Effect.retry({ times: raceRetries, while: lostRace })"
     }
   ],
   "breaks": [
@@ -212,15 +213,15 @@
     {
       "name": "an upload that lost the race for a URL is not retried",
       "in": "apps/server/src/domain/uploads.ts",
-      "find": "    Effect.retry({ times: slugRaceRetries, while: lostSlugRace }),\n",
+      "find": "    Effect.retry({ times: raceRetries, while: lostRace }),\n",
       "replace": "",
       "fails": "bridge"
     },
     {
       "name": "the retry runs inside the transaction that failed",
       "in": "apps/server/src/domain/uploads.ts",
-      "find": "sql.withTransaction(store).pipe(\n    Effect.retry({ times: slugRaceRetries, while: lostSlugRace }),",
-      "replace": "sql.withTransaction(Effect.retry(store, { times: slugRaceRetries, while: lostSlugRace })).pipe(",
+      "find": "sql.withTransaction(store).pipe(\n    Effect.retry({ times: raceRetries, while: lostRace }),",
+      "replace": "sql.withTransaction(Effect.retry(store, { times: raceRetries, while: lostRace })).pipe(",
       "fails": "bridge"
     }
   ],

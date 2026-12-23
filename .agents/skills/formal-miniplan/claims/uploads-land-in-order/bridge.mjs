@@ -190,7 +190,7 @@ const outcomeOf = (exit) => {
 
 const start = ({ run }, u, request) => {
   const runner = newRunner(u)
-  const fields = { draftId: request.draft === "None" ? null : request.draft, slug: request.slug === "None" ? null : request.slug, filename: "plan.html", description: null, metadata: {} }
+  const fields = { draftId: request.draft === "None" ? null : request.draft, slug: request.slug === "None" ? null : request.slug, uploadKey: null, filename: "plan.html", description: null, metadata: {} }
   const origin = { sourceIp: null, userAgent: null, requestId: u }
   runner.promise = run(Effect.gen(function*() {
     const sql = yield* SqlClient.SqlClient

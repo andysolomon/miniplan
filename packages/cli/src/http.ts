@@ -8,9 +8,10 @@ export interface JsonResponse {
 
 export const requestJson = async (
   url: string,
-  { apiKey, body, method, timeoutMs = 30_000, userAgent }: {
+  { apiKey, body, idempotencyKey, method, timeoutMs = 30_000, userAgent }: {
     readonly apiKey?: string | undefined
     readonly body?: unknown
+    readonly idempotencyKey?: string | undefined
     readonly method?: "GET" | "POST" | "DELETE"
     readonly timeoutMs?: number
     readonly userAgent: string
@@ -19,6 +20,7 @@ export const requestJson = async (
   const headers: Record<string, string> = { "User-Agent": userAgent }
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`
   if (body !== undefined) headers["Content-Type"] = "application/json"
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey
   const origin = new URL(url).origin
 
   let response: Response

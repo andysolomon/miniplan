@@ -35,14 +35,20 @@ export interface UploadOrigin {
 export interface UploadFields {
   readonly draftId: string | null
   readonly slug: string | null
+  readonly uploadKey: string | null
   readonly filename: unknown
   readonly description: unknown
   readonly metadata: Record<string, unknown>
 }
 
-export const uploadFields = (body: Record<string, unknown>, slug: string | null): UploadFields => ({
+export const uploadFields = (
+  body: Record<string, unknown>,
+  slug: string | null,
+  uploadKey: string | null
+): UploadFields => ({
   draftId: body.draftId ? String(body.draftId) : null,
   slug,
+  uploadKey,
   filename: body.filename,
   description: body.description,
   metadata: Predicate.isObject(body.metadata) && !Array.isArray(body.metadata)
@@ -65,15 +71,20 @@ interface DraftRow {
   readonly account_id: string
   readonly title: string
   readonly slug: string | null
+  readonly upload_key: string | null
   readonly current_version_id: string | null
 }
 
 const text = (value: unknown, maxLength?: number): string | null => cleanText(value, maxLength) ?? null
 
-const slugRaceRetries = 3
+const raceRetries = 3
 
-const lostSlugRace = (error: unknown): boolean =>
-  SqlError.isSqlError(error) && error.reason._tag === "UniqueViolation" && error.reason.constraint === "drafts_slug_idx"
+const lostRaceFor = (index: string) => (error: unknown): boolean =>
+  SqlError.isSqlError(error) && error.reason._tag === "UniqueViolation" && error.reason.constraint === index
+
+const lostSlugRace = lostRaceFor("drafts_slug_idx")
+const lostUploadKeyRace = lostRaceFor("drafts_upload_key_idx")
+const lostRace = (error: unknown): boolean => lostSlugRace(error) || lostUploadKeyRace(error)
 
 export const storeUpload = Effect.fn("storeUpload")(function*(
   validation: UploadValidation,
@@ -84,6 +95,7 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
   const sql = yield* SqlClient.SqlClient
   const storage = yield* DraftStorage
   const { draftId, metadata, slug } = fields
+  const uploadKey = draftId === null ? fields.uploadKey : null
   const description = text(fields.description, 1000)
 
   const findDraftBySlug = (slug: string) =>
@@ -100,6 +112,13 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
       LIMIT 1
       FOR UPDATE
     `.pipe(Effect.map((rows) => rows[0]))
+  const findDraftByUploadKey = (uploadKey: string) =>
+    sql<DraftRow>`
+      SELECT * FROM drafts
+      WHERE upload_key = ${uploadKey} AND account_id = ${key.accountId} AND deleted_at IS NULL
+      LIMIT 1
+      FOR UPDATE
+    `.pipe(Effect.map((rows) => rows[0]))
 
   const store = Effect.gen(function*() {
     const slugDraft = slug === null ? undefined : yield* findDraftBySlug(slug)
@@ -113,7 +132,9 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
       })
     }
 
-    const existing = slugDraft ?? (draftId === null ? undefined : yield* findOwnedDraft(draftId))
+    const existing = slugDraft
+      ?? (draftId === null ? undefined : yield* findOwnedDraft(draftId))
+      ?? (uploadKey === null ? undefined : yield* findDraftByUploadKey(uploadKey))
     if (draftId !== null && existing === undefined) {
       return yield* new UploadRefused({ status: 404, error: "Draft not found." })
     }
@@ -124,6 +145,8 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
         `
       : []
     const unchanged = current !== undefined && current.content_hash === validation.contentHash
+    const repeatsFirstUpload = unchanged && uploadKey !== null && existing?.upload_key === uploadKey
+      && Number(current.version_number) === 1
 
     const id = existing?.id ?? newDraftId()
     const filename = typeof fields.filename === "string" && fields.filename !== "" ? fields.filename : undefined
@@ -158,8 +181,8 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
     `
 
     return {
-      created: existing === undefined,
-      unchanged,
+      created: existing === undefined || repeatsFirstUpload,
+      unchanged: unchanged && !repeatsFirstUpload,
       draftId: id,
       slug: slug ?? existing?.slug ?? null,
       versionId,
@@ -189,9 +212,9 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
 
     if (existing === undefined) {
       yield* sql`
-        INSERT INTO drafts (id, account_id, title, description, repo_org, repo_name, repo_host, slug)
+        INSERT INTO drafts (id, account_id, title, description, repo_org, repo_name, repo_host, slug, upload_key)
         VALUES (${id}, ${key.accountId}, ${title}, ${description}, ${text(metadata.repoOrg)},
-                ${text(metadata.repoName)}, ${text(metadata.repoHost)}, ${slug})
+                ${text(metadata.repoName)}, ${text(metadata.repoHost)}, ${slug}, ${uploadKey})
       `
     }
 
@@ -237,7 +260,7 @@ export const storeUpload = Effect.fn("storeUpload")(function*(
   })
 
   return yield* sql.withTransaction(store).pipe(
-    Effect.retry({ times: slugRaceRetries, while: lostSlugRace }),
+    Effect.retry({ times: raceRetries, while: lostRace }),
     Effect.catchTag("SqlError", (error): Effect.Effect<never, SqlError.SqlError | UploadRefused> =>
       lostSlugRace(error)
         ? Effect.fail(new UploadRefused({ status: 409, error: "That custom URL was just taken. Pick another." }))

@@ -8,6 +8,7 @@ import { collectMetadata, readUploadSource } from "./source.ts"
 import {
   defaultApiUrl,
   findDraftBinding,
+  pendingUploadKey,
   readAuth,
   removeCredentials,
   saveCredentials,
@@ -302,6 +303,17 @@ class Context {
     this.io.out(report.ok ? "\nReady." : "\nNot ready.")
   }
 
+  private uploadKey(apiUrl: string, file: string): string | undefined {
+    try {
+      return pendingUploadKey(apiUrl, file)
+    } catch (error) {
+      this.io.err(
+        `Warning: could not save a key for this upload, so sending it again may make a second Draft: ${(error as Error).message}`
+      )
+      return undefined
+    }
+  }
+
   async upload(target: string) {
     if (this.flags.new && this.flags.draft) throw new CliError("--new cannot be combined with --draft.")
     const { apiKey, apiUrl } = this.auth()
@@ -311,9 +323,11 @@ class Context {
       : findDraftBinding(apiUrl, source.resolved)?.draftId ?? null
     const draftId = this.flags.draft ?? mappedDraftId
     const html = "html" in source.body ? source.body.html : undefined
+    const idempotencyKey = draftId === null && !this.flags.new ? this.uploadKey(apiUrl, source.resolved) : undefined
 
     const { body, ok, status } = await this.request(`${apiUrl}/api/uploads`, {
       apiKey,
+      idempotencyKey,
       body: {
         ...source.body,
         filename: source.filename,
