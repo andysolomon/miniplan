@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect"
 import { SqlClient } from "effect/sql"
-import { randomToken, sha256 } from "./hash.ts"
-import { newDraftId, newInternalId } from "./ids.ts"
+import { randomToken, sha256 } from "../../domain/hash.ts"
+import { newDraftId, newInternalId } from "../../domain/ids.ts"
 
 export const inviteDays = 7
 export const maxNameLength = 60

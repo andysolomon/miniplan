@@ -3,9 +3,15 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { HttpIncomingMessage, HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
-import { keyPage, publicBaseUrl } from "../config.ts"
-import { bootstrapAccountId, cleanText } from "../domain/api-keys.ts"
-import { changesBetween } from "../domain/changes.ts"
+import { keyPage, publicBaseUrl } from "../../config.ts"
+import { bootstrapAccountId, cleanText } from "../../domain/api-keys.ts"
+import { changesBetween } from "../../domain/changes.ts"
+import { getDraftPublicUrl, getRequestBaseUrl } from "../../domain/public-url.ts"
+import { endSession, sessionDays, startSession } from "../../domain/web-sessions.ts"
+import { sessionCookie, sessionOf } from "../../http/session.ts"
+import { signInPage } from "../../http/sign-in-pages.ts"
+import { forbidden, html, isSameOrigin, isTrustedHost, onLoopback, serverError, unavailable } from "../../http/web.ts"
+import { DraftStorage } from "../../storage/DraftStorage.ts"
 import {
   accountGroups,
   cancelInvite,
@@ -19,10 +25,7 @@ import {
   maxNameLength,
   openInvites
 } from "../domain/groups.ts"
-import { getDraftPublicUrl, getRequestBaseUrl } from "../domain/public-url.ts"
 import { markRead, nextUnread, type ReaderDraft, readerDrafts } from "../domain/readings.ts"
-import { endSession, sessionDays, startSession } from "../domain/web-sessions.ts"
-import { DraftStorage } from "../storage/DraftStorage.ts"
 import {
   groupNotFoundPage,
   groupsPage,
@@ -30,12 +33,9 @@ import {
   joinPage,
   newInvitePage,
   peoplePage,
-  signInPage,
   type Viewer
 } from "./group-pages.ts"
 import { draftGonePage, emptyReaderPage, readerPage, readerParts, type ReaderView } from "./reader-pages.ts"
-import { sessionCookie, sessionOf } from "./session.ts"
-import { forbidden, html, isSameOrigin, isTrustedHost, onLoopback, serverError, unavailable } from "./web.ts"
 
 type Request = HttpServerRequest.HttpServerRequest
 type OpenGroup = NonNullable<Effect.Success<ReturnType<typeof groupForMember>>>

@@ -4,10 +4,10 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer } from "effe
 import { SqlClient } from "effect/sql"
 import { request as httpRequest } from "node:http"
 import { describe } from "vitest"
-import { mintApiKey } from "../src/domain/api-keys.ts"
-import { groupSlug } from "../src/domain/groups.ts"
-import { hasTestDatabase } from "./helpers/database.ts"
-import { memoryStorage, page, postUpload, testServer } from "./helpers/server.ts"
+import { mintApiKey } from "../../src/domain/api-keys.ts"
+import { groupSlug } from "../../src/greatplan/domain/groups.ts"
+import { hasTestDatabase } from "../helpers/database.ts"
+import { memoryStorage, page, postUpload, testServer } from "../helpers/server.ts"
 
 const publicHost = "plans.example.test"
 
