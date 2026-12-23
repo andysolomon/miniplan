@@ -85,6 +85,18 @@ test("only DraftStorage imports the S3 client, so bigplan swaps one layer", () =
   assert.deepEqual(wrong, [], list(wrong))
 })
 
+test("miniplan never imports Greatplan: app.ts mounts its routes, and nothing else reaches in", () => {
+  const wrong = []
+  for (const file of source.filter((name) => name.startsWith("apps/server/") && !name.includes("/greatplan/"))) {
+    for (const [, specifier] of read(file).matchAll(/["'](\.{1,2}\/[^"']*)["']/g)) {
+      const target = join(dirname(file), specifier)
+      const mount = file === "apps/server/src/http/app.ts" && target === "apps/server/src/greatplan/routes.ts"
+      if (target.includes("/greatplan/") && !mount) wrong.push(`${file}: "${specifier}"`)
+    }
+  }
+  assert.deepEqual(wrong, [], `move what both need to miniplan's side instead of:${list(wrong)}`)
+})
+
 test("no test or script replaces process.env, which would detach os.homedir() from HOME", () => {
   const wrong = source.filter((file) => file !== "scripts/repo-rules.test.mjs" && /\bprocess\.env\s*=(?!=)/.test(read(file)))
   assert.deepEqual(wrong, [], `set process.env.HOME instead of replacing process.env in:${list(wrong)}`)

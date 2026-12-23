@@ -15,9 +15,9 @@ import {
 } from "../domain/api-keys.ts"
 import { accountDraftWithVersions, listAccountDrafts, setDraftFavorite } from "../domain/drafts.ts"
 import { getDraftPublicUrl, getRequestBaseUrl } from "../domain/public-url.ts"
-import { ownerOnlyPage, signInPage } from "../greatplan/http/group-pages.ts"
 import { htmlType, notFound } from "./serve.ts"
 import { sessionOf } from "./session.ts"
+import { ownerOnlyPage, signInPage } from "./sign-in-pages.ts"
 import {
   cliAuthPage,
   dashboardPage,

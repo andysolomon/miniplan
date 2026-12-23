@@ -1,8 +1,9 @@
+import { changesStyles, changesView, type ComparedDraft } from "../../http/changes-page.ts"
+import { shell } from "../../http/sign-in-pages.ts"
+import { escapeHtml } from "../../http/web-pages.ts"
 import type { GroupRow } from "../domain/groups.ts"
 import { nextUnread, type ReaderDraft } from "../domain/readings.ts"
-import { changesStyles, changesView, type ComparedDraft } from "../../http/changes-page.ts"
-import { dayOf, shell, type Viewer } from "./group-pages.ts"
-import { escapeHtml } from "../../http/web-pages.ts"
+import { dayOf, type Viewer } from "./group-pages.ts"
 
 type Group = GroupRow & { readonly member_name: string }
 
