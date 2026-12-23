@@ -43,6 +43,8 @@ The key and the address are saved in `~/.miniplan` (the key with mode 600), so l
 
 Uploading the same path again updates the same Draft: the CLI remembers which Draft each path went to, per server, in `~/.miniplan/drafts/`. Identical content keeps the current Version; changed content makes a new one.
 
+If the reply to a first upload never arrives, because you stopped the command or the connection dropped, run the same command again. The CLI saves a key for the path before it sends the page and sends it in an `Idempotency-Key` header, so the server gives you the Draft it already made. If you edited the page in between, that Draft gets the edit as its next Version. `--new` does not use the key: it always makes a new Draft.
+
 ## Postplan
 
 miniplan's server speaks the protocol of [`postplan@0.0.6`](https://www.npmjs.com/package/postplan), and this CLI is ported from Postplan's MIT-licensed CLI. See [NOTICE.md](NOTICE.md). It keeps its own state, so it never reads or changes `~/.postplan`.

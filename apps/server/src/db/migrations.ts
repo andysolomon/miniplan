@@ -4,6 +4,7 @@ import initial from "./migrations/0001_initial.ts"
 import groups from "./migrations/0002_groups.ts"
 import groupDrafts from "./migrations/0003_group_drafts.ts"
 import draftReadings from "./migrations/0004_draft_readings.ts"
+import uploadKeys from "./migrations/0005_upload_keys.ts"
 
 const table = "effect_sql_migrations"
 
@@ -11,10 +12,11 @@ const migrations = {
   "0001_initial": initial,
   "0002_groups": groups,
   "0003_group_drafts": groupDrafts,
-  "0004_draft_readings": draftReadings
+  "0004_draft_readings": draftReadings,
+  "0005_upload_keys": uploadKeys
 }
 
-export const latestMigration = 4
+export const latestMigration = 5
 
 export const runMigrations = Migrator.make({})({
   loader: Migrator.fromRecord(migrations),

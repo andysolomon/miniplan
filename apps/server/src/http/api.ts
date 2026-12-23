@@ -293,6 +293,8 @@ const refusedError = ({ error, status }: UploadRefused) => {
 const clientIp = (request: HttpServerRequest.HttpServerRequest): string | null =>
   cleanText(request.headers["x-real-ip"]) ?? Option.getOrNull(request.remoteAddress)
 
+const maxUploadKeyLength = 200
+
 const UploadsHandlers = HttpApiBuilder.group(
   Api,
   "uploads",
@@ -335,12 +337,17 @@ const UploadsHandlers = HttpApiBuilder.group(
           const slugError = slug === null ? null : slugRequestProblem(slug, capabilities)
           if (slugError !== null) return yield* refusedError(slugError)
 
+          const uploadKey = request.headers["idempotency-key"]?.trim() || null
+          if (uploadKey !== null && uploadKey.length > maxUploadKeyLength) {
+            return yield* new BadRequest({ error: `Idempotency-Key is at most ${maxUploadKeyLength} characters.` })
+          }
+
           const origin = {
             sourceIp: clientIp(request),
             userAgent: request.headers["user-agent"] || null,
             requestId: cleanText(request.headers["x-railway-request-id"]) ?? null
           }
-          const stored = yield* storeUpload(validation, uploadFields(body, slug), key, origin).pipe(
+          const stored = yield* storeUpload(validation, uploadFields(body, slug, uploadKey), key, origin).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(DraftStorage, storage),
             Effect.catchTag("UploadRefused", Effect.succeed),

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -79,7 +79,11 @@ export interface DraftBinding {
 const bindingPath = (apiUrl: string, file: string, home?: string) =>
   path.join(bindingsDir(home), `${sha256(`${apiUrl}\n${file}`)}.json`)
 
-export const findDraftBinding = (apiUrl: string, file: string, home?: string): DraftBinding | null => {
+const readBinding = (
+  apiUrl: string,
+  file: string,
+  home?: string
+): Partial<DraftBinding> & { readonly uploadKey?: string } | null => {
   const target = bindingPath(apiUrl, file, home)
   let text: string
   try {
@@ -88,7 +92,7 @@ export const findDraftBinding = (apiUrl: string, file: string, home?: string): D
     return null
   }
   try {
-    return JSON.parse(text) as DraftBinding
+    return JSON.parse(text)
   } catch {
     const aside = `${target}.corrupt-${Date.now()}`
     fs.renameSync(target, aside)
@@ -97,5 +101,21 @@ export const findDraftBinding = (apiUrl: string, file: string, home?: string): D
   }
 }
 
-export const saveDraftBinding = (apiUrl: string, file: string, entry: DraftBinding, home?: string) =>
+const writeBinding = (apiUrl: string, file: string, entry: DraftBinding | { readonly uploadKey: string }, home?: string) =>
   writeJson(bindingPath(apiUrl, file, home), { ...entry, apiUrl, file, updatedAt: new Date().toISOString() })
+
+export const findDraftBinding = (apiUrl: string, file: string, home?: string): DraftBinding | null => {
+  const binding = readBinding(apiUrl, file, home)
+  return binding?.draftId ? { ...binding, draftId: binding.draftId } : null
+}
+
+export const saveDraftBinding = (apiUrl: string, file: string, entry: DraftBinding, home?: string) =>
+  writeBinding(apiUrl, file, entry, home)
+
+export const pendingUploadKey = (apiUrl: string, file: string, home?: string): string => {
+  const saved = readBinding(apiUrl, file, home)?.uploadKey
+  if (saved) return saved
+  const uploadKey = randomUUID()
+  writeBinding(apiUrl, file, { uploadKey }, home)
+  return uploadKey
+}

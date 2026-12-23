@@ -58,7 +58,7 @@ describe.skipIf(!hasTestDatabase)("migrations", () => {
         assert.deepStrictEqual(yield* runMigrations, [])
       }))
 
-    it.effect("the Groups migrations keep the Drafts of a database that stopped at the first one", () =>
+    it.effect("the later migrations keep the Drafts of a database that stopped at the first one", () =>
       Effect.gen(function*() {
         const sql = yield* SqlClient.SqlClient
         yield* sql.unsafe("DROP SCHEMA public CASCADE")
@@ -72,9 +72,9 @@ describe.skipIf(!hasTestDatabase)("migrations", () => {
         yield* sql`INSERT INTO drafts (id, account_id, title) VALUES ('abc123def456', 'acct_old', 'Kept')`
 
         const applied = yield* runMigrations
-        assert.deepStrictEqual(applied.map(([id]) => id), [2, 3, 4])
+        assert.deepStrictEqual(applied.map(([id]) => id), [2, 3, 4, 5])
         assert.deepStrictEqual(yield* sql`SELECT id, title FROM drafts`, [{ id: "abc123def456", title: "Kept" }])
-        assert.strictEqual(yield* currentMigration, 4)
+        assert.strictEqual(yield* currentMigration, 5)
       }))
   })
 })

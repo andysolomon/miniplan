@@ -4,12 +4,15 @@ import { SqlClient } from "effect/sql"
 import { createHash } from "node:crypto"
 import { describe } from "vitest"
 import { mintApiKey } from "../src/domain/api-keys.ts"
+import { deleteDraft } from "../src/domain/drafts.ts"
 import { hasTestDatabase } from "./helpers/database.ts"
 import { failPutMarker, memoryStorage, page, postUpload, testServer } from "./helpers/server.ts"
 
 const storage = memoryStorage()
 const { bootstrapKey, layer: TestServer } = testServer(storage.layer)
 const upload = (body: unknown, key = bootstrapKey) => postUpload(body, key)
+const uploadWithKey = (uploadKey: string, body: unknown, key = bootstrapKey) =>
+  postUpload(body, key, { "Idempotency-Key": uploadKey })
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex")
 
 const counts = Effect.gen(function*() {
@@ -150,6 +153,125 @@ describe.skipIf(!hasTestDatabase)("POST /api/uploads", () => {
           `
           assert.deepStrictEqual(numbers.map((row) => row.version_number), [1, 2, 3], `round ${round}`)
         }
+      }))
+
+    it.effect("the same first upload again with its Idempotency-Key gets the first reply and stores nothing", () =>
+      Effect.gen(function*() {
+        const html = page("Lost reply")
+        const first = yield* uploadWithKey("lost-reply", { html })
+        const before = yield* counts
+        const again = yield* uploadWithKey("lost-reply", { html })
+        assert.deepStrictEqual([first.status, again.status], [201, 201])
+        assert.deepStrictEqual(again.body, first.body)
+        assert.deepStrictEqual(yield* counts, before)
+      }))
+
+    it.effect("an edited Page with the Idempotency-Key of a lost first upload is Version 2 of the Draft it made", () =>
+      Effect.gen(function*() {
+        const first = yield* uploadWithKey("edited-retry", { html: page("Before the edit") })
+        const before = yield* counts
+        const again = yield* uploadWithKey("edited-retry", { html: page("After the edit") })
+        assert.strictEqual(again.status, 200)
+        assert.deepInclude(again.body, {
+          created: false,
+          unchanged: false,
+          draftId: first.body.draftId,
+          versionNumber: 2,
+          title: "After the edit"
+        })
+        assert.deepStrictEqual(yield* counts, {
+          drafts: before.drafts,
+          versions: before.versions + 1,
+          events: before.events + 1
+        })
+        const third = yield* uploadWithKey("edited-retry", { html: page("After the edit") })
+        assert.deepInclude(third.body, { created: false, unchanged: true, versionNumber: 2 })
+      }))
+
+    it.effect("a retry that arrives while the first upload is still being stored lands on the same Draft", () =>
+      Effect.gen(function*() {
+        for (let round = 1; round <= 10; round++) {
+          const before = yield* counts
+          const same = { html: page(`Overlap ${round}`) }
+          const twins = yield* Effect.all([
+            uploadWithKey(`overlap-same-${round}`, same),
+            uploadWithKey(`overlap-same-${round}`, same)
+          ], { concurrency: 2 })
+          assert.deepStrictEqual(twins.map((result) => result.status), [201, 201], `round ${round}`)
+          assert.deepStrictEqual(twins[0].body, twins[1].body, `round ${round}`)
+
+          const edited = yield* Effect.all([
+            uploadWithKey(`overlap-edited-${round}`, { html: page(`Overlap ${round} A`) }),
+            uploadWithKey(`overlap-edited-${round}`, { html: page(`Overlap ${round} B`) })
+          ], { concurrency: 2 })
+          assert.deepStrictEqual(edited.map((result) => result.status).sort(), [200, 201], `round ${round}`)
+          assert.deepStrictEqual(edited.map((result) => result.body.versionNumber).sort(), [1, 2], `round ${round}`)
+          assert.strictEqual(edited[0].body.draftId, edited[1].body.draftId, `round ${round}`)
+
+          assert.deepStrictEqual(yield* counts, {
+            drafts: before.drafts + 2,
+            versions: before.versions + 3,
+            events: before.events + 3
+          }, `round ${round}`)
+        }
+      }))
+
+    it.effect("an Idempotency-Key belongs to its Account: the same key on another Account makes that Account's Draft", () =>
+      Effect.gen(function*() {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`INSERT INTO accounts (id, name) VALUES ('acct_same_key', 'Same key')`
+        const other = yield* mintApiKey("acct_same_key", "other")
+        const html = page("One key, two Accounts")
+        const mine = yield* uploadWithKey("shared-key", { html })
+        const theirs = yield* uploadWithKey("shared-key", { html }, other.token)
+        assert.deepStrictEqual([mine.status, theirs.status], [201, 201])
+        assert.notStrictEqual(theirs.body.draftId, mine.body.draftId)
+        assert.strictEqual(theirs.body.account.id, "acct_same_key")
+      }))
+
+    it.effect("a retry after its Draft was deleted makes a new Draft, and leaves the deleted one deleted", () =>
+      Effect.gen(function*() {
+        const sql = yield* SqlClient.SqlClient
+        const html = page("Deleted before the retry")
+        const first = yield* uploadWithKey("deleted-first", { html })
+        assert.isTrue(yield* deleteDraft("acct_bootstrap", first.body.draftId))
+        const again = yield* uploadWithKey("deleted-first", { html })
+        assert.strictEqual(again.status, 201)
+        assert.notStrictEqual(again.body.draftId, first.body.draftId)
+        const [old] = yield* sql<{ readonly deleted: boolean }>`
+          SELECT deleted_at IS NOT NULL AS deleted FROM drafts WHERE id = ${first.body.draftId}
+        `
+        assert.isTrue(old!.deleted)
+      }))
+
+    it.effect("a Draft id wins over an Idempotency-Key, and an unknown Draft id is still 404", () =>
+      Effect.gen(function*() {
+        const keyed = yield* uploadWithKey("not-this-one", { html: page("Keyed") })
+        const named = yield* upload({ html: page("Named") })
+        const updated = yield* uploadWithKey("not-this-one", { html: page("Named again"), draftId: named.body.draftId })
+        assert.deepInclude(updated.body, { created: false, draftId: named.body.draftId, versionNumber: 2 })
+        const missing = yield* uploadWithKey("not-this-one", { html: page("Nowhere"), draftId: "zzzzzzzzzzzz" })
+        assert.strictEqual(missing.status, 404)
+        const still = yield* uploadWithKey("not-this-one", { html: page("Keyed") })
+        assert.deepStrictEqual(still.body, keyed.body)
+      }))
+
+    it.effect("uploads without an Idempotency-Key, or with an empty one, each make a Draft, as upstream's do", () =>
+      Effect.gen(function*() {
+        const html = page("No key")
+        const results = [yield* upload({ html }), yield* upload({ html }), yield* uploadWithKey(" ", { html })]
+        assert.deepStrictEqual(results.map((result) => result.status), [201, 201, 201])
+        assert.strictEqual(new Set(results.map((result) => result.body.draftId)).size, 3)
+      }))
+
+    it.effect("an Idempotency-Key over 200 characters is refused with 400 and stores nothing", () =>
+      Effect.gen(function*() {
+        const before = yield* counts
+        const { body, status } = yield* uploadWithKey("k".repeat(201), { html: page("Long key") })
+        assert.strictEqual(status, 400)
+        assert.deepStrictEqual(body, { ok: false, error: "Idempotency-Key is at most 200 characters." })
+        assert.deepStrictEqual(yield* counts, before)
+        assert.strictEqual((yield* uploadWithKey("k".repeat(200), { html: page("Long key") })).status, 201)
       }))
 
     it.effect("an unknown Draft id returns 404 and stores nothing", () =>

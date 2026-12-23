@@ -45,9 +45,10 @@ export const testServer = (storage: Layer.Layer<DraftStorage>, env?: Record<stri
   return { bootstrapKey, layer }
 }
 
-export const postUpload = (body: unknown, key: string) =>
+export const postUpload = (body: unknown, key: string, headers: Record<string, string> = {}) =>
   Effect.gen(function*() {
     const request = HttpClientRequest.post("/api/uploads").pipe(
+      HttpClientRequest.setHeaders(headers),
       HttpClientRequest.bodyText(JSON.stringify(body), "application/json"),
       HttpClientRequest.bearerToken(key)
     )

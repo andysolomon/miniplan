@@ -162,6 +162,10 @@ Two checks refuse an upload that `postplan@0.0.6` rules allow, so that one reque
 - **`too-complex`.** A small file can take the HTML parser minutes: tens of thousands of nested or unclosed tags, or one tag with tens of thousands of attributes. Parsing an upload has a work budget of 4 million steps plus 8 for each byte, shared by its Pages, and an upload that runs out is refused with "HTML takes too much work to check." A dense table, the heaviest ordinary Page tested, uses under half of it; `apps/server/test/html-policy.test.ts` holds both kinds. The What changed view uses the same budget and says "too large to compare".
 - **Pages past the byte limit are not read.** An upload over its limit gets `too-large` as upstream gives it, without the other Issues of the Pages that fall past the limit.
 
+## Added to Postplan's protocol
+
+`POST /api/uploads` takes an optional `Idempotency-Key` header of up to 200 characters, for a first upload whose reply may get lost. The first upload with a key makes a Draft. Another one from the same Account with that key and no `draftId` finds that Draft: the same content gets the first reply again, and changed content becomes the next Version. Once the Draft is deleted, the key makes a new one. The Postplan CLI does not send the header, so its uploads work as they do upstream.
+
 ## Deferred to bigplan
 
 These fail the way upstream fails when the feature is switched off, so the CLI reports them cleanly:
