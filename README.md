@@ -107,15 +107,16 @@ http://127.0.0.1:4210/groups is Greatplan: make a Group there, then make an invi
 
 Invite links use `MINIPLAN_PUBLIC_BASE_URL` when it is set, so set it before you invite someone on another machine (see `tailscale serve` below). On that address `/groups` and the key page ask for a session, and the dashboard does not open at all: only a browser on the machine itself, with no session, acts as the owner. The server counts a request as from the machine itself when its `Host` is loopback and it has none of `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP` and `Forwarded`. `tailscale serve` adds them. **A proxy that adds none of them, such as nginx with its defaults, makes every visitor the owner**, so do not put one in front.
 
-Share a Draft with a Group from the CLI, with a key of the Account that owns the Draft:
+Share a page with a Group from the CLI, with a key of the Account that owns the Draft:
 
 ```sh
 node packages/cli/dist/main.js groups
+node packages/cli/dist/main.js publish plan.md --group "Checkout" --note "Ready to read"
 node packages/cli/dist/main.js share <draft> --group "Checkout" --note "Ready to read"
 node packages/cli/dist/main.js unshare <draft> --group "Checkout"
 ```
 
-Sharing it again changes the note. A Draft that is deleted or disabled leaves the Group.
+`publish` uploads an `.html` or Markdown file and shares it in one step; `share` shares a Draft you already uploaded. Sharing it again changes the note. A Draft that is deleted or disabled leaves the Group.
 
 A Group opens on the first Draft you have not read. The button under it marks that Version as read and goes to the next one; J and K move through the list without marking anything. They do nothing while the focus is inside the Draft. A new Version makes the Draft unread again, and then the Reader shows the words that changed since the Version you read: removed words are struck through and added words are underlined. "Whole Draft" above it shows the framed Draft instead. If the two Versions are too large to compare (together more than 4 MiB of changed Pages, 200,000 words or 60,000 paragraphs), it says so and links to both. The list asks the server for changes every 10 seconds while the tab is in front, and the Draft you are reading stays where it is. People and invites are at `/groups/<group>/people`. The Draft is framed and cannot reach the page around it, so a link inside it to another site may not open there: select the Draft's title to open it on its own page.
 

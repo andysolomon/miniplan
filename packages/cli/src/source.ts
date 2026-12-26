@@ -2,24 +2,24 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { CliError } from "./errors.ts"
+import { renderMarkdown } from "./markdown.ts"
 
 export interface UploadSource {
   readonly resolved: string
   readonly dir: string
   readonly filename: string
   readonly body: { readonly html: string } | { readonly files: ReadonlyArray<{ path: string; html: string }> }
+  readonly warnings: ReadonlyArray<string>
 }
 
 export const readUploadSource = (target: string, cwd = process.cwd()): UploadSource => {
   const resolved = path.resolve(cwd, target)
   if (!fs.existsSync(resolved)) throw new CliError(`Path does not exist: ${resolved}`)
   if (!fs.statSync(resolved).isDirectory()) {
-    return {
-      resolved,
-      dir: path.dirname(resolved),
-      filename: path.basename(resolved),
-      body: { html: fs.readFileSync(resolved, "utf8") }
-    }
+    const filename = path.basename(resolved)
+    const text = fs.readFileSync(resolved, "utf8")
+    const { html, warnings } = /\.(?:md|markdown)$/i.test(filename) ? renderMarkdown(text, filename) : { html: text, warnings: [] }
+    return { resolved, dir: path.dirname(resolved), filename, body: { html }, warnings }
   }
 
   const files: Array<{ path: string; html: string }> = []
@@ -36,7 +36,7 @@ export const readUploadSource = (target: string, cwd = process.cwd()): UploadSou
   walk(resolved)
   if (files.length === 0) throw new CliError(`No .html files found in ${resolved}`)
   files.sort((a, b) => a.path.localeCompare(b.path))
-  return { resolved, dir: resolved, filename: path.basename(resolved), body: { files } }
+  return { resolved, dir: resolved, filename: path.basename(resolved), body: { files }, warnings: [] }
 }
 
 const git = (args: ReadonlyArray<string>, cwd: string): string | null => {
