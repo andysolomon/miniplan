@@ -4,8 +4,10 @@ import { parseArgs } from "node:util"
 import { CliError, NetworkError } from "./errors.ts"
 import { formatBytes, formatIssue, type Issue, parseDraftRef, shellQuote, timeAgo, uniquePath } from "./format.ts"
 import { requestJson } from "./http.ts"
-import { collectMetadata, readUploadSource } from "./source.ts"
+import { findRegistered, register, registerName } from "./register.ts"
+import { collectMetadata, readUploadSource, type UploadSource } from "./source.ts"
 import {
+  type Auth,
   defaultApiUrl,
   findDraftBinding,
   pendingUploadKey,
@@ -22,6 +24,8 @@ export interface Io {
   readonly prompt: (question: string) => Promise<string>
 }
 
+const maxNoteLength = 200
+
 export const help = `miniplan: publish static HTML drafts to a miniplan server.
 
 Usage: miniplan <command> [options]
@@ -32,7 +36,8 @@ Commands:
   auth logout             Remove the saved key
   whoami                  Show the Account and key in use
   check [path]            Validate a page or folder without publishing
-  upload <path>           Publish a page, or a folder of pages with an index.html
+  publish <path>          Upload a page and share it with a Group in one step; again for a new Version
+  upload <path>           Upload a page, or a folder of pages with an index.html
   list                    List your Drafts
   favorite <draft>        Pin a Draft to the top of the list
   unfavorite <draft>      Unpin it
@@ -44,16 +49,17 @@ Commands:
   unshare <draft>         Take a Draft out of a Group
 
 <draft> is a Draft id, a Draft URL, or a custom URL name.
+A page is an .html file, or a Markdown .md file, which is sent as a styled HTML page.
 
 Options:
   --api-url <url>         Server address (default: MINIPLAN_API_URL, the saved one, or ${defaultApiUrl})
   --json                  Print JSON
-  --draft <id>            upload: update this Draft
-  --new                   upload: always create a new Draft
-  --description <text>    upload: a short description
+  --draft <draft>         publish, upload: update this Draft
+  --new                   publish, upload: always create a new Draft
+  --description <text>    publish, upload: a short description
   --reason <text>         disable: why
-  --group <name>          share, unshare: the Group's name, or its name in the address
-  --note <text>           share: one line about the Draft, at most 200 characters
+  --group <name>          publish, share, unshare: the Group's name, or its name in the address
+  --note <text>           publish, share: one line about the Draft, at most ${maxNoteLength} characters
   -v, --version           Print the version
   -h, --help              Print this help
 
@@ -91,6 +97,7 @@ const accepts: Record<string, ReadonlyArray<keyof Flags>> = {
   "auth logout": [],
   whoami: ["api-url", "json"],
   check: ["api-url", "json"],
+  publish: ["api-url", "json", "draft", "new", "description", "group", "note"],
   upload: ["api-url", "json", "draft", "new", "description"],
   list: ["api-url", "json"],
   favorite: ["api-url", "json"],
@@ -163,6 +170,8 @@ const dispatch = async (argv: ReadonlyArray<string>, io: Io, version: string): P
     case "check":
       if (rest.length > 1) throw new CliError("Usage: miniplan check [path]")
       return ctx.check(rest[0])
+    case "publish":
+      return ctx.publish(one("path"))
     case "upload":
       return ctx.upload(one("path"))
     case "list":
@@ -276,7 +285,7 @@ class Context {
       if (!(error instanceof NetworkError)) throw error
       report = { ok: false, offline: true, networkError: error.message }
     }
-    report = { cliVersion: this.version, apiUrl, path: source?.resolved ?? null, ...report }
+    report = { cliVersion: this.version, apiUrl, path: source?.resolved ?? null, ...report, ...(source?.warnings.length ? { sourceWarnings: source.warnings } : {}) }
     if (this.flags.json) this.json(report)
     else this.printCheck(report)
     return report.ok ? 0 : 1
@@ -300,6 +309,7 @@ class Context {
       this.io.out(`${issue.level === "error" ? "Error" : "Warning"}: ${formatIssue(issue)}`)
     }
     if (!report.issues) for (const error of report.errors ?? []) this.io.out(`Error: ${error}`)
+    for (const warning of report.sourceWarnings ?? []) this.io.out(`Warning: ${warning}`)
     this.io.out(report.ok ? "\nReady." : "\nNot ready.")
   }
 
@@ -314,20 +324,20 @@ class Context {
     }
   }
 
-  async upload(target: string) {
-    if (this.flags.new && this.flags.draft) throw new CliError("--new cannot be combined with --draft.")
-    const { apiKey, apiUrl } = this.auth()
-    const source = readUploadSource(target)
-    const mappedDraftId = this.flags.new || this.flags.draft
-      ? null
-      : findDraftBinding(apiUrl, source.resolved)?.draftId ?? null
-    const draftId = this.flags.draft ?? mappedDraftId
-    const html = "html" in source.body ? source.body.html : undefined
-    const idempotencyKey = draftId === null && !this.flags.new ? this.uploadKey(apiUrl, source.resolved) : undefined
+  private get draftFlag() {
+    return this.flags.draft === undefined ? undefined : parseDraftRef(this.flags.draft)
+  }
 
-    const { body, ok, status } = await this.request(`${apiUrl}/api/uploads`, {
+  private uploadAuth() {
+    if (this.flags.new && this.flags.draft) throw new CliError("--new cannot be combined with --draft.")
+    return this.auth()
+  }
+
+  private send({ apiKey, apiUrl }: Auth, source: UploadSource, draftId: string | null) {
+    const html = "html" in source.body ? source.body.html : undefined
+    return this.request(`${apiUrl}/api/uploads`, {
       apiKey,
-      idempotencyKey,
+      idempotencyKey: draftId === null && !this.flags.new ? this.uploadKey(apiUrl, source.resolved) : undefined,
       body: {
         ...source.body,
         filename: source.filename,
@@ -342,6 +352,118 @@ class Context {
       },
       timeoutMs: 300_000
     })
+  }
+
+  private rememberDraft(apiUrl: string, source: UploadSource, body: Record<string, any>) {
+    try {
+      saveDraftBinding(apiUrl, source.resolved, {
+        draftId: body.draftId,
+        publicUrl: body.publicUrl,
+        rawUrl: body.rawUrl,
+        latestVersionNumber: body.versionNumber
+      })
+    } catch (error) {
+      this.io.err(`Warning: published, but could not save the local draft mapping: ${(error as Error).message}`)
+    }
+  }
+
+  private async joinedGroup({ apiKey, apiUrl }: Auth): Promise<{ readonly name: string; readonly url: string } | null> {
+    if (this.flags.group === undefined) {
+      if (this.flags.note !== undefined) throw new CliError("--note needs --group <name>. List yours with: miniplan groups")
+      return null
+    }
+    const { group, url } = this.groupDraftsUrl("publish", apiUrl)
+    const length = [...(this.flags.note ?? "").replace(/\s+/g, " ").trim()].length
+    if (length > maxNoteLength) {
+      throw new CliError(`Nothing was published. The note has ${length} characters, and the most is ${maxNoteLength}.`)
+    }
+    const { body, ok } = await this.request(`${apiUrl}/api/groups`, { apiKey })
+    if (!ok) throw new CliError(`Nothing was published. ${body.error || "Failed to list Groups."}`)
+    const groups = (body.groups ?? []) as Array<{ slug: string; name: string }>
+    if (!groups.some(({ name, slug }) => [name.toLowerCase(), slug].includes(group.toLowerCase()))) {
+      const names = groups.map(({ name }) => name).join(", ")
+      throw new CliError(`Nothing was published. You are not in a Group called "${group}". ${names ? `Yours: ${names}` : "You are in none."}`)
+    }
+    return { name: group, url }
+  }
+
+  async publish(target: string) {
+    const auth = this.uploadAuth()
+    const source = readUploadSource(target)
+    const group = await this.joinedGroup(auth)
+    const registered = findRegistered(source)
+    const saved = this.flags.new || this.flags.draft
+      ? null
+      : registered ?? findDraftBinding(auth.apiUrl, source.resolved)?.draftId ?? null
+    const { body, ok, status } = await this.send(auth, source, this.draftFlag ?? saved)
+    if (!ok) {
+      const issues = (body.issues ?? []) as Array<Issue>
+      if (this.flags.json) {
+        this.json({ ok: false, status, error: body.error ?? null, errors: body.errors ?? [], issues })
+        return 1
+      }
+      const errors = issues.length > 0
+        ? issues.filter((issue) => issue.level === "error").map(formatIssue)
+        : (body.errors ?? []) as Array<string>
+      const hint = status === 404 && saved
+        ? [`Draft ${saved}, saved for this path, was deleted or belongs to another Account. Use --new to publish a new one.`]
+        : []
+      throw new CliError(
+        [`Nothing was published (HTTP ${status}): ${body.error || "HTML failed validation."}`, ...errors.map((error) => `- ${error}`), ...hint].join("\n")
+      )
+    }
+
+    this.rememberDraft(auth.apiUrl, source, body)
+    const warnings = [...source.warnings, ...(body.warnings ?? []) as Array<string>]
+    if (group !== null || registered !== null) {
+      try {
+        register(source, body.draftId, body.publicUrl)
+      } catch (error) {
+        warnings.push(`Published, but could not write ${registerName}: ${(error as Error).message}`)
+      }
+    }
+    if (!this.flags.json) {
+      this.io.out(`${body.unchanged ? "Unchanged, still" : "Published"} version ${body.versionNumber}: ${body.publicUrl}`)
+      for (const warning of warnings) this.io.err(`Warning: ${warning}`)
+    }
+
+    const shared = group === null ? null : await this.shareWith(auth, group.url, body.draftId)
+    const failure = shared === null || shared.ok ? null : shared.body.error || `HTTP ${shared.status}`
+    if (this.flags.json) {
+      this.json({
+        ok: failure === null,
+        action: body.unchanged ? "unchanged" : body.created ? "created" : "updated",
+        draftId: body.draftId,
+        versionNumber: body.versionNumber,
+        url: body.publicUrl,
+        group: failure === null ? shared?.body.group.name ?? null : null,
+        groupUrl: failure === null ? shared?.body.groupUrl ?? null : null,
+        warnings
+      })
+    }
+    if (failure !== null) throw new CliError(`Not shared with ${group!.name}: ${failure}\nRun the same command again to share it.`)
+    if (shared !== null && !this.flags.json) this.io.out(`Shared with ${shared.body.group.name}: ${shared.body.groupUrl}`)
+    return 0
+  }
+
+  private async shareWith({ apiKey }: Auth, url: string, draft: string) {
+    try {
+      return await this.request(url, { apiKey, body: { draft, note: this.flags.note } })
+    } catch (error) {
+      if (!(error instanceof NetworkError)) throw error
+      return { ok: false, status: 0, body: { error: error.message } as Record<string, any> }
+    }
+  }
+
+  async upload(target: string) {
+    const auth = this.uploadAuth()
+    const { apiUrl } = auth
+    const source = readUploadSource(target)
+    const mappedDraftId = this.flags.new || this.flags.draft
+      ? null
+      : findDraftBinding(apiUrl, source.resolved)?.draftId ?? null
+    const draftId = this.draftFlag ?? mappedDraftId
+    const { body, ok, status } = await this.send(auth, source, draftId)
 
     if (!ok) {
       const hint = status === 404 && mappedDraftId
@@ -370,7 +492,7 @@ class Context {
       updateCommand: ["miniplan upload", shellQuote(source.resolved), `--draft ${body.draftId}`, this.apiUrlFlag(apiUrl)]
         .filter(Boolean)
         .join(" "),
-      warnings: (body.warnings ?? []) as Array<string>
+      warnings: [...source.warnings, ...(body.warnings ?? []) as Array<string>]
     }
 
     if (this.flags.json) this.json(receipt)
@@ -392,16 +514,7 @@ class Context {
       for (const warning of receipt.warnings) this.io.err(`Warning: ${warning}`)
     }
 
-    try {
-      saveDraftBinding(apiUrl, source.resolved, {
-        draftId: receipt.draftId,
-        publicUrl: receipt.url,
-        rawUrl: receipt.rawUrl,
-        latestVersionNumber: receipt.versionNumber
-      })
-    } catch (error) {
-      this.io.err(`Warning: published, but could not save the local draft mapping: ${(error as Error).message}`)
-    }
+    this.rememberDraft(apiUrl, source, body)
     return 0
   }
 

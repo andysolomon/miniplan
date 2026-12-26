@@ -22,6 +22,7 @@ beforeEach(() => {
   }
   process.env.HOME = home
   process.chdir(work)
+  sharingFails = false
 })
 
 afterEach(() => {
@@ -55,6 +56,7 @@ let server: Server
 let apiUrl: string
 let seen: Array<Seen> = []
 let loseReply = false
+let sharingFails = false
 const goodKey = "MP_good"
 
 const readBody = async (request: IncomingMessage) => {
@@ -88,7 +90,7 @@ beforeAll(async () => {
       return send(existing ? 200 : 201, {
         ok: true,
         created: !existing,
-        unchanged: false,
+        unchanged: existing && body.html === "<p>same</p>",
         draftId: existing ? body.draftId : "abc123def456",
         versionNumber: existing ? 2 : 1,
         publicUrl: `${apiUrl}/d/abc123def456`,
@@ -103,6 +105,7 @@ beforeAll(async () => {
     const sharing = request.url?.match(/^\/api\/groups\/([^/]+)\/drafts(?:\/([^/]+))?$/)
     if (sharing) {
       if (decodeURIComponent(sharing[1]!) !== "Checkout Team") return send(404, { ok: false, error: "Draft or Group not found." })
+      if (sharingFails) return void request.socket.destroy()
       if (request.method === "DELETE") return send(200, { ok: true })
       if (body.note?.length > 200) return send(400, { ok: false, error: "A note is at most 200 characters." })
       return send(200, {
@@ -166,7 +169,7 @@ describe("run", () => {
   it("refuses an unknown command, an unknown flag and a flag the command does not take", async () => {
     for (
       const [args, message] of [
-        [["publish", "x.html"], "Unknown command: publish"],
+        [["post", "x.html"], "Unknown command: post"],
         [["upload", "x.html", "--slug", "demo"], "Unknown option '--slug'"],
         [["list", "--draft", "x"], "list does not take --draft"],
         [["upload"], "Usage: miniplan upload <path>"],
@@ -305,6 +308,15 @@ describe("run", () => {
     expect(JSON.parse(first.text()).action).toBe("updated")
   })
 
+  it("upload and publish take the Draft's address for --draft, because that is what people have", async () => {
+    process.env.MINIPLAN_API_KEY = goodKey
+    fs.writeFileSync(path.join(work, "plan.html"), "<p>x</p>")
+    for (const command of ["upload", "publish"]) {
+      expect(await run([command, "plan.html", "--api-url", apiUrl, "--draft", `${apiUrl}/d/ABC123def456`], capture().io, "0.0.0")).toBe(0)
+      expect(seen.at(-1)!.body.draftId).toBe("abc123def456")
+    }
+  })
+
   it("upload failures exit 1, with JSON, the server's errors, and a hint for a stale saved Draft", async () => {
     process.env.MINIPLAN_API_KEY = goodKey
     fs.writeFileSync(path.join(work, "bad.html"), "<form></form>")
@@ -429,6 +441,114 @@ describe("run", () => {
     const long = capture()
     expect(await run([...args, "--note", "x".repeat(201)], long.io, "0.0.0")).toBe(1)
     expect(long.errors()).toBe("Share failed (HTTP 400): A note is at most 200 characters.")
+  })
+
+  describe("publish", () => {
+    const publish = async (...args: ReadonlyArray<string>) => {
+      process.env.MINIPLAN_API_KEY = goodKey
+      const result = capture()
+      const code = await run(["publish", ...args, "--api-url", apiUrl], result.io, "0.0.0")
+      return { code, text: result.text(), errors: result.errors() }
+    }
+    const uploads = () => seen.filter((request) => request.url === "/api/uploads")
+    const register = () => fs.readFileSync(path.join(work, "drafts.txt"), "utf8")
+
+    it("uploads, records and shares a page, then publishes the next Version of the same Draft", async () => {
+      fs.writeFileSync(path.join(work, "plan.html"), "<p>one</p>")
+      expect(await publish("plan.html", "--group", "checkout team", "--note", "Read this")).toEqual({
+        code: 1,
+        text: `Published version 1: ${apiUrl}/d/abc123def456`,
+        errors: "Not shared with checkout team: Draft or Group not found.\nRun the same command again to share it."
+      })
+      expect(await publish("plan.html", "--group", "Checkout Team", "--note", "Read this")).toEqual({
+        code: 0,
+        text: `Published version 2: ${apiUrl}/d/abc123def456\nShared with Checkout Team: ${apiUrl}/groups/checkout-team`,
+        errors: ""
+      })
+      expect(uploads().map((request) => request.body.draftId)).toEqual([null, "abc123def456"])
+      expect(seen.at(-1)!.body).toEqual({ draft: "abc123def456", note: "Read this" })
+      expect(register()).toBe(`plan.html abc123def456 ${apiUrl}/d/abc123def456\n`)
+    })
+
+    it("shares an unchanged page again, because the last share may have failed", async () => {
+      fs.writeFileSync(path.join(work, "plan.html"), "<p>same</p>")
+      sharingFails = true
+      const failed = await publish("plan.html", "--group", "Checkout Team")
+      expect(failed).toMatchObject({ code: 1, text: `Published version 1: ${apiUrl}/d/abc123def456` })
+      expect(failed.errors).toContain("Not shared with Checkout Team: Could not reach")
+      sharingFails = false
+      expect(await publish("plan.html", "--group", "Checkout Team")).toMatchObject({
+        code: 0,
+        text: `Unchanged, still version 2: ${apiUrl}/d/abc123def456\nShared with Checkout Team: ${apiUrl}/groups/checkout-team`
+      })
+    })
+
+    it("without a Group shares nothing and writes no drafts.txt", async () => {
+      fs.writeFileSync(path.join(work, "plan.html"), "<p>one</p>")
+      expect(await publish("plan.html")).toEqual({ code: 0, text: `Published version 1: ${apiUrl}/d/abc123def456`, errors: "" })
+      expect(seen.map((request) => request.url)).toEqual(["/api/uploads"])
+      expect(fs.existsSync(path.join(work, "drafts.txt"))).toBe(false)
+    })
+
+    it("updates the Draft that drafts.txt names, so another machine makes no second one, and keeps the other lines", async () => {
+      fs.writeFileSync(path.join(work, "my plan.html"), "<p>one</p>")
+      fs.writeFileSync(path.join(work, "drafts.txt"), "# shared pages\nother.html zzz https://x.example/d/zzz\nmy plan.html abc123def456 https://old.example/d/abc123def456\n")
+      expect((await publish("my plan.html", "--group", "Checkout Team")).code).toBe(0)
+      expect(uploads()[0]!.body.draftId).toBe("abc123def456")
+      expect(register()).toBe(`# shared pages\nother.html zzz https://x.example/d/zzz\nmy plan.html abc123def456 ${apiUrl}/d/abc123def456\n`)
+      expect((await publish("my plan.html", "--new")).code).toBe(0)
+      expect(uploads()[1]!.body.draftId).toBeNull()
+    })
+
+    it("publishes nothing when the Group, the note, the page or the saved Draft is wrong", async () => {
+      fs.writeFileSync(path.join(work, "plan.html"), "<p>one</p>")
+      for (
+        const [args, message] of [
+          [["--group", "Nope"], 'Nothing was published. You are not in a Group called "Nope". Yours: Checkout Team'],
+          [["--group", "Checkout Team", "--note", "x".repeat(201)], "Nothing was published. The note has 201 characters, and the most is 200."],
+          [["--note", "hi"], "--note needs --group <name>"],
+          [["--new", "--draft", "abc123def456"], "--new cannot be combined with --draft."]
+        ] as const
+      ) {
+        const refused = await publish("plan.html", ...args)
+        expect(refused.code).toBe(1)
+        expect(refused.errors).toContain(message)
+      }
+      expect(uploads()).toEqual([])
+      fs.writeFileSync(path.join(work, "bad.html"), "<form></form>")
+      expect((await publish("bad.html", "--group", "Checkout Team")).errors)
+        .toBe("Nothing was published (HTTP 422): HTML failed validation.\n- Blocked <form> tag.")
+      expect(JSON.parse((await publish("bad.html", "--json")).text)).toMatchObject({ ok: false, status: 422 })
+      fs.writeFileSync(path.join(work, "drafts.txt"), "plan.html gonegonegone https://x.example/d/gonegonegone\n")
+      expect((await publish("plan.html")).errors).toContain("Draft gonegonegone, saved for this path, was deleted or belongs to another Account.")
+    })
+
+    it("--json prints one receipt, also when only the share failed", async () => {
+      fs.writeFileSync(path.join(work, "plan.html"), "<p>one</p>")
+      sharingFails = true
+      const failed = await publish("plan.html", "--group", "Checkout Team", "--json")
+      expect(failed.code).toBe(1)
+      expect(JSON.parse(failed.text)).toMatchObject({ ok: false, action: "created", draftId: "abc123def456", group: null })
+      sharingFails = false
+      expect(JSON.parse((await publish("plan.html", "--group", "Checkout Team", "--json")).text)).toEqual({
+        ok: true,
+        action: "updated",
+        draftId: "abc123def456",
+        versionNumber: 2,
+        url: `${apiUrl}/d/abc123def456`,
+        group: "Checkout Team",
+        groupUrl: `${apiUrl}/groups/checkout-team`,
+        warnings: []
+      })
+    })
+
+    it("sends a Markdown file as an HTML page, and says which links stop working", async () => {
+      fs.writeFileSync(path.join(work, "plan.md"), "# Plan\n\nSee [the notes](notes.md).\n")
+      expect((await publish("plan.md")).errors).toBe("Warning: Links to local files do not work on the page, so these are plain text: notes.md")
+      expect(uploads()[0]!.body.filename).toBe("plan.md")
+      expect(uploads()[0]!.body.html).toContain("<title>Plan</title>")
+      expect(uploads()[0]!.body.html).toContain("<p>See the notes.</p>")
+    })
   })
 
   it("unshare takes a Draft out by id or custom URL name", async () => {
