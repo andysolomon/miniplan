@@ -54,6 +54,7 @@ A page is an .html file, or a Markdown .md file, which is sent as a styled HTML 
 Options:
   --api-url <url>         Server address (default: MINIPLAN_API_URL, the saved one, or ${defaultApiUrl})
   --json                  Print JSON
+  --slug <name>           check, publish, upload: custom URL name
   --draft <draft>         publish, upload: update this Draft
   --new                   publish, upload: always create a new Draft
   --description <text>    publish, upload: a short description
@@ -70,6 +71,7 @@ const draftIdPattern = /^[0-9a-z][0-9a-z-]*$/
 const options = {
   "api-url": { type: "string" },
   json: { type: "boolean" },
+  slug: { type: "string" },
   draft: { type: "string" },
   new: { type: "boolean" },
   description: { type: "string" },
@@ -83,6 +85,7 @@ const options = {
 type Flags = {
   readonly "api-url"?: string | undefined
   readonly json?: boolean | undefined
+  readonly slug?: string | undefined
   readonly draft?: string | undefined
   readonly new?: boolean | undefined
   readonly description?: string | undefined
@@ -96,9 +99,9 @@ const accepts: Record<string, ReadonlyArray<keyof Flags>> = {
   "auth set": ["api-url"],
   "auth logout": [],
   whoami: ["api-url", "json"],
-  check: ["api-url", "json"],
-  publish: ["api-url", "json", "draft", "new", "description", "group", "note"],
-  upload: ["api-url", "json", "draft", "new", "description"],
+  check: ["api-url", "json", "slug"],
+  publish: ["api-url", "json", "slug", "draft", "new", "description", "group", "note"],
+  upload: ["api-url", "json", "slug", "draft", "new", "description"],
   list: ["api-url", "json"],
   favorite: ["api-url", "json"],
   unfavorite: ["api-url", "json"],
@@ -277,7 +280,7 @@ class Context {
     try {
       const { body, ok, status } = await this.request(`${apiUrl}/api/check`, {
         apiKey,
-        body: { ...source?.body },
+        body: { ...source?.body, ...(this.flags.slug === undefined ? {} : { slug: this.flags.slug }) },
         timeoutMs: 60_000
       })
       report = ok ? { ...body, offline: false } : { ok: false, offline: false, status, errors: body.errors || [body.error] }
@@ -310,6 +313,10 @@ class Context {
     }
     if (!report.issues) for (const error of report.errors ?? []) this.io.out(`Error: ${error}`)
     for (const warning of report.sourceWarnings ?? []) this.io.out(`Warning: ${warning}`)
+    if (report.slug) {
+      const detail = report.slug.message ? ` — ${report.slug.message}` : ""
+      this.io.out(`Slug ${report.slug.slug}: ${report.slug.status}${detail}`)
+    }
     this.io.out(report.ok ? "\nReady." : "\nNot ready.")
   }
 
@@ -324,12 +331,16 @@ class Context {
     }
   }
 
-  private get draftFlag() {
-    return this.flags.draft === undefined ? undefined : parseDraftRef(this.flags.draft)
+  private draftFlag(apiUrl: string) {
+    return this.flags.draft === undefined ? undefined : parseDraftRef(this.flags.draft, apiUrl)
   }
 
   private uploadAuth() {
-    if (this.flags.new && this.flags.draft) throw new CliError("--new cannot be combined with --draft.")
+    if (this.flags.new && (this.flags.draft || this.flags.slug !== undefined)) {
+      throw new CliError(
+        "--new cannot be combined with --draft or --slug: those name an existing draft. Use an unused slug to create a new draft at a custom URL."
+      )
+    }
     return this.auth()
   }
 
@@ -337,11 +348,14 @@ class Context {
     const html = "html" in source.body ? source.body.html : undefined
     return this.request(`${apiUrl}/api/uploads`, {
       apiKey,
-      idempotencyKey: draftId === null && !this.flags.new ? this.uploadKey(apiUrl, source.resolved) : undefined,
+      idempotencyKey: draftId === null && !this.flags.new && this.flags.slug === undefined
+        ? this.uploadKey(apiUrl, source.resolved)
+        : undefined,
       body: {
         ...source.body,
         filename: source.filename,
         draftId,
+        ...(this.flags.slug === undefined ? {} : { slug: this.flags.slug }),
         description: this.flags.description,
         metadata: {
           ...collectMetadata(source.dir),
@@ -392,10 +406,10 @@ class Context {
     const source = readUploadSource(target)
     const group = await this.joinedGroup(auth)
     const registered = findRegistered(source)
-    const saved = this.flags.new || this.flags.draft
+    const saved = this.flags.new || this.flags.draft || this.flags.slug !== undefined
       ? null
       : registered ?? findDraftBinding(auth.apiUrl, source.resolved)?.draftId ?? null
-    const { body, ok, status } = await this.send(auth, source, this.draftFlag ?? saved)
+    const { body, ok, status } = await this.send(auth, source, this.draftFlag(auth.apiUrl) ?? saved)
     if (!ok) {
       const issues = (body.issues ?? []) as Array<Issue>
       if (this.flags.json) {
@@ -459,10 +473,10 @@ class Context {
     const auth = this.uploadAuth()
     const { apiUrl } = auth
     const source = readUploadSource(target)
-    const mappedDraftId = this.flags.new || this.flags.draft
+    const mappedDraftId = this.flags.new || this.flags.draft || this.flags.slug !== undefined
       ? null
       : findDraftBinding(apiUrl, source.resolved)?.draftId ?? null
-    const draftId = this.draftFlag ?? mappedDraftId
+    const draftId = this.draftFlag(apiUrl) ?? mappedDraftId
     const { body, ok, status } = await this.send(auth, source, draftId)
 
     if (!ok) {
@@ -481,6 +495,7 @@ class Context {
       ok: true,
       action: body.created ?? !draftId ? "created" : body.unchanged ? "unchanged" : "updated",
       draftId: body.draftId,
+      slug: body.slug ?? null,
       versionNumber: body.versionNumber,
       url: body.publicUrl,
       rawUrl: body.rawUrl,
@@ -549,7 +564,7 @@ class Context {
 
   async favorite(input: string, favorite: boolean) {
     const { apiKey, apiUrl } = this.auth()
-    const ref = parseDraftRef(input)
+    const ref = parseDraftRef(input, apiUrl)
     const { body, ok } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}/favorite`, {
       apiKey,
       body: { favorite }
@@ -562,7 +577,7 @@ class Context {
 
   async download(input: string) {
     const { apiKey, apiUrl } = this.auth(false)
-    const ref = parseDraftRef(input)
+    const ref = parseDraftRef(input, apiUrl)
     const { body, ok, status } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}/source`, {
       apiKey,
       timeoutMs: 120_000
@@ -575,7 +590,8 @@ class Context {
       throw new CliError("Download failed: the server sent an invalid Draft id or Version.")
     }
     const multiPage = pages.length > 1
-    const target = uniquePath(path.resolve(`${body.draftId}-v${body.versionNumber}${multiPage ? "" : ".html"}`))
+    const baseName = typeof body.slug === "string" && draftIdPattern.test(body.slug) ? body.slug : body.draftId
+    const target = uniquePath(path.resolve(`${baseName}-v${body.versionNumber}${multiPage ? "" : ".html"}`))
     if (path.dirname(target) !== path.resolve(".")) throw new CliError(`Refusing to write outside ${path.resolve(".")}`)
     if (multiPage) {
       fs.mkdirSync(target)
@@ -592,6 +608,7 @@ class Context {
     const receipt = {
       ok: true,
       draftId: body.draftId,
+      slug: body.slug ?? null,
       title: body.title,
       versionNumber: body.versionNumber,
       owned: body.owned,
@@ -630,7 +647,7 @@ class Context {
 
   async remove(input: string) {
     const { apiKey, apiUrl } = this.auth()
-    const ref = await this.draftIdOf(parseDraftRef(input), apiUrl, apiKey)
+    const ref = await this.draftIdOf(parseDraftRef(input, apiUrl), apiUrl, apiKey)
     const { body, ok, status } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}`, {
       apiKey,
       method: "DELETE"
@@ -643,7 +660,7 @@ class Context {
 
   async disable(input: string) {
     const { apiKey, apiUrl } = this.auth()
-    const ref = await this.draftIdOf(parseDraftRef(input), apiUrl, apiKey)
+    const ref = await this.draftIdOf(parseDraftRef(input, apiUrl), apiUrl, apiKey)
     const { body, ok, status } = await this.request(`${apiUrl}/api/drafts/${encodeURIComponent(ref)}/disable`, {
       apiKey,
       body: this.flags.reason === undefined ? {} : { reason: this.flags.reason }
@@ -687,7 +704,7 @@ class Context {
     const { url } = this.groupDraftsUrl("share", apiUrl)
     const { body, ok, status } = await this.request(url, {
       apiKey,
-      body: { draft: parseDraftRef(input), note: this.flags.note }
+      body: { draft: parseDraftRef(input, apiUrl), note: this.flags.note }
     })
     if (!ok) throw new CliError(`Share failed (HTTP ${status}): ${body.error || "unknown error"}`)
     if (this.flags.json) this.json(body)
@@ -701,7 +718,7 @@ class Context {
   async unshare(input: string) {
     const { apiKey, apiUrl } = this.auth()
     const { group, url } = this.groupDraftsUrl("unshare", apiUrl)
-    const ref = parseDraftRef(input)
+    const ref = parseDraftRef(input, apiUrl)
     const { body, ok, status } = await this.request(`${url}/${encodeURIComponent(ref)}`, { apiKey, method: "DELETE" })
     if (!ok) throw new CliError(`Unshare failed (HTTP ${status}): ${body.error || "unknown error"}`)
     if (this.flags.json) this.json({ ok: true, draft: ref, group, shared: false })

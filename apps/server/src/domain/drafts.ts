@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { SqlClient } from "effect/sql"
-import { DraftStorage } from "../storage/DraftStorage.ts"
+import { DraftStorage } from "../storage/service.ts"
 
 export interface DraftRow {
   readonly id: string

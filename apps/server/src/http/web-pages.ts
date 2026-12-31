@@ -1,5 +1,6 @@
 import type { ListedApiKey } from "../domain/api-keys.ts"
 import type { ListedDraft, ListedVersion } from "../domain/drafts.ts"
+import type { WebSession } from "./web-auth.ts"
 
 export const escapeHtml = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
@@ -15,6 +16,8 @@ const webPage = (title: string, body: string, header = "") =>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.png" type="image/png">
   <title>${escapeHtml(title)}</title>
   <meta name="color-scheme" content="dark">
   <style>
@@ -43,6 +46,10 @@ const webPage = (title: string, body: string, header = "") =>
     .top nav a:hover { color: var(--fg); text-decoration: none; }
     .top nav a.active { color: var(--fg); font-weight: 600; }
     .top nav .brand { color: var(--fg); font-weight: 700; letter-spacing: -0.01em; margin-right: 6px; }
+    .top form { display: inline-flex; align-items: center; gap: 8px; }
+    .avatar { width: 24px; height: 24px; border-radius: 50%; vertical-align: middle; }
+    .pii { filter: blur(4px); border-radius: 3px; transition: filter .15s ease; cursor: pointer; }
+    .pii:hover, .pii:focus { filter: none; outline: none; }
     .repo-link { font-family: ui-sans-serif, system-ui, sans-serif; font-weight: 400; margin-left: 8px; color: var(--muted); }
     .repo-link:hover { color: var(--fg); }
     .count { margin-left: 4px; color: var(--muted); font-size: 15px; font-weight: 400; letter-spacing: 0; }
@@ -110,7 +117,54 @@ export const signInProblemPage = webPage(
     `
 )
 
-const pageHeader = (accountName: string, active: "dashboard" | "cli") => `
+export const signInPromptPage = (next: string) => {
+  const target = `/auth/sign-in?next=${encodeURIComponent(next || "/dashboard")}`
+  return webPage(
+    "Sign in — miniplan",
+    `
+      <main class="narrow center">
+        <h1>miniplan</h1>
+        <p class="muted">Sign in to see the drafts you've published.</p>
+        <p><a class="button" href="${escapeHtml(target)}">Continue with shoo</a></p>
+        <p class="muted small">Publishing from the CLI needs an API key from your account.</p>
+      </main>
+    `
+  )
+}
+
+export const authErrorPage = (message: string) =>
+  webPage(
+    "Sign-in problem — miniplan",
+    `
+      <main class="narrow center">
+        <h1>Sign-in problem</h1>
+        <p class="muted">${escapeHtml(message)}</p>
+        <p><a class="button" href="/auth/sign-in">Try again</a></p>
+      </main>
+    `
+  )
+
+const headerIdentity = (accountName: string, session?: WebSession | null): string => {
+  if (!session) return `<span class="muted small account">${escapeHtml(accountName)}</span>`
+  const avatar = typeof session.pictureUrl === "string" && session.pictureUrl.startsWith("https://")
+    ? `<img class="avatar" src="${escapeHtml(session.pictureUrl)}" alt="" referrerpolicy="no-referrer">`
+    : ""
+  const name = session.accountName && session.accountName !== session.email
+    ? `<span class="muted small account">${escapeHtml(session.accountName)}</span>`
+    : ""
+  const email = session.email
+    ? `<span class="muted small account pii" tabindex="0" title="Hover to reveal">${escapeHtml(session.email)}</span>`
+    : ""
+  return `
+      <form method="post" action="/auth/sign-out">
+        ${avatar}
+        ${name}
+        ${email}
+        <button class="linklike" type="submit">Sign out</button>
+      </form>`
+}
+
+const pageHeader = (accountName: string, active: "dashboard" | "cli", session?: WebSession | null) => `
     <header class="top">
       <nav>
         <a href="/dashboard" class="brand">miniplan</a>
@@ -118,7 +172,7 @@ const pageHeader = (accountName: string, active: "dashboard" | "cli") => `
         <a href="/groups">Groups</a>
         <a href="/cli/auth" class="${active === "cli" ? "active" : ""}">CLI setup</a>
       </nav>
-      <span class="muted small account">${escapeHtml(accountName)}</span>
+      ${headerIdentity(accountName, session)}
     </header>
   `
 
@@ -127,6 +181,7 @@ export const maxKeyNameLength = 60
 export interface KeyMaker {
   readonly name: string
   readonly isMember: boolean
+  readonly webSession?: WebSession | null
 }
 
 const keyPageHeader = (maker: KeyMaker) =>
@@ -141,7 +196,7 @@ const keyPageHeader = (maker: KeyMaker) =>
       <span class="muted small account">${escapeHtml(maker.name)}</span>
     </header>
   `
-    : pageHeader(maker.name, "cli")
+    : pageHeader(maker.name, "cli", maker.webSession)
 
 const newTab = "target=\"_blank\" rel=\"noopener noreferrer\""
 
@@ -202,7 +257,11 @@ const draftSection = (heading: string, drafts: ReadonlyArray<DashboardDraft>) =>
           <h2>${heading}</h2>${drafts.map(draftRow).join("")}
         </section>`
 
-export const dashboardPage = (accountName: string, drafts: ReadonlyArray<DashboardDraft>) => {
+export const dashboardPage = (
+  accountName: string,
+  drafts: ReadonlyArray<DashboardDraft>,
+  session?: WebSession | null
+) => {
   const favorites = drafts.filter((draft) => draft.favorite)
   const sections = [
     ...(favorites.length ? [draftSection("Favorites", favorites)] : []),
@@ -225,7 +284,7 @@ export const dashboardPage = (accountName: string, drafts: ReadonlyArray<Dashboa
     }
       </main>
     `,
-    pageHeader(accountName, "dashboard")
+    pageHeader(accountName, "dashboard", session)
   )
 }
 
@@ -236,7 +295,12 @@ export interface DraftDetail {
   readonly versionBaseUrl: string
 }
 
-export const draftDetailPage = (accountName: string, draft: DraftDetail, versions: ReadonlyArray<ListedVersion>) => {
+export const draftDetailPage = (
+  accountName: string,
+  draft: DraftDetail,
+  versions: ReadonlyArray<ListedVersion>,
+  session?: WebSession | null
+) => {
   const rows = versions.map((version) => `
           <tr>
             <td class="mono"><a href="${escapeHtml(draft.versionBaseUrl)}/v/${version.versionNumber}" ${newTab}>v${version.versionNumber}</a></td>
@@ -259,7 +323,7 @@ export const draftDetailPage = (accountName: string, draft: DraftDetail, version
         </div>
       </main>
     `,
-    pageHeader(accountName, "dashboard")
+    pageHeader(accountName, "dashboard", session)
   )
 }
 
@@ -339,6 +403,8 @@ export const homePage = (baseUrl: string, pages: keyof typeof homeLinks) =>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.png" type="image/png">
   <title>miniplan</title>
   <meta name="color-scheme" content="dark">
   <style>

@@ -50,3 +50,25 @@ export const keyPage = Config.String("MINIPLAN_KEY_PAGE").pipe(
   Config.withDefault("off"),
   Config.map((value) => value.trim().toLowerCase() === "open")
 )
+
+export const sessionSecret = firstSet(
+  Config.Redacted("MINIPLAN_SESSION_SECRET"),
+  Config.Redacted("POSTPLAN_SESSION_SECRET"),
+  Redacted.value
+)
+
+export const shooBaseUrl = Config.String("SHOO_BASE_URL").pipe(
+  Config.withDefault("https://shoo.dev"),
+  Config.map((value) => value.trim().replace(/\/+$/, "") || "https://shoo.dev")
+)
+
+export const rateLimitOptions = Config.all({
+  uploadIpWindowMs: Config.Int("UPLOAD_IP_RATE_LIMIT_WINDOW_MS").pipe(Config.withDefault(60_000)),
+  uploadIpMax: Config.Int("UPLOAD_IP_RATE_LIMIT_MAX").pipe(Config.withDefault(60)),
+  uploadKeyWindowMs: Config.Int("UPLOAD_RATE_LIMIT_WINDOW_MS").pipe(Config.withDefault(60_000)),
+  uploadKeyMax: Config.Int("UPLOAD_RATE_LIMIT_MAX").pipe(Config.withDefault(30)),
+  keyMintWindowMs: Config.Int("KEY_MINT_RATE_LIMIT_WINDOW_MS").pipe(Config.withDefault(3_600_000)),
+  keyMintMax: Config.Int("KEY_MINT_RATE_LIMIT_MAX").pipe(Config.withDefault(10))
+})
+
+export type RateLimitOptions = Config.Success<typeof rateLimitOptions>

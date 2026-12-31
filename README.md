@@ -35,6 +35,9 @@ pnpm e2e
 | `pnpm infra:up` | Create or update the cluster. Run it again after a code change to rebuild and roll out the server. |
 | `pnpm infra:plan` | Show what `infra:up` would change. |
 | `pnpm infra:down` | Delete the cluster and every Draft in it. |
+| `pnpm cf:plan` | Show what `cf:deploy` would change on Cloudflare + Neon. |
+| `pnpm cf:deploy` | Deploy miniplan to Cloudflare Workers + R2 + Hyperdrive + Neon via Alchemy. |
+| `pnpm cf:destroy` | Destroy the Cloudflare + Neon deployment. |
 | `pnpm url` | Print the address. |
 | `pnpm smoke` | Check `/livez`, `/healthz` and `/readyz`. |
 | `pnpm e2e` | Drive the `postplan@0.0.6` CLI and our `miniplan` CLI against the cluster (see below). |
@@ -167,28 +170,27 @@ Two checks refuse an upload that `postplan@0.0.6` rules allow, so that one reque
 
 `POST /api/uploads` takes an optional `Idempotency-Key` header of up to 200 characters, for a first upload whose reply may get lost. The first upload with a key makes a Draft. Another one from the same Account with that key and no `draftId` finds that Draft: the same content gets the first reply again, and changed content becomes the next Version. Once the Draft is deleted, the key makes a new one. The Postplan CLI does not send the header, so its uploads work as they do upstream.
 
-## Deferred to bigplan
+## Cloudflare deployment (bigplan)
 
-These fail the way upstream fails when the feature is switched off, so the CLI reports them cleanly:
+miniplan can run either in the local kind cluster (`pnpm infra:up`) or on Cloudflare Workers + R2 + Hyperdrive + Neon Postgres (`pnpm cf:deploy`, defined in [infra/cloudflare.run.ts](infra/cloudflare.run.ts)):
 
-- **Web sign-in.** `/auth/sign-in` and `/auth/callback` answer 503 with "Web sign-in is not configured on this deployment", as upstream does without `POSTPLAN_SESSION_SECRET`. `/dashboard` and `/cli/auth` do too, unless `MINIPLAN_KEY_PAGE=open` switches on the owner pages, as the local cluster does.
-- **Slugs and wildcard draft subdomains.** `upload --slug` is refused with 403 and "Custom URLs are not enabled for this account. Upload without --slug." Drafts are served by path, at `/d/<draft-id>`.
-- **Flags and rate limits.** Accounts report the Flags in their row, which is none unless you set them in Postgres. Nothing is rate limited.
-- **Public exposure.** The server listens on loopback only; `tailscale serve` (above) reaches it from your own tailnet. `infra/app.config.ts` has a `publish` knob for a Cloudflare tunnel; it stays `"none"`.
-- **Secrets from Infisical.** Credentials live in the gitignored `.env` and reach pods through Kubernetes Secrets.
+- **Web sign-in (shoo.dev).** Set `MINIPLAN_SESSION_SECRET` (generated and stored in Alchemy state by `cf:deploy`) to turn on `/auth/sign-in`, `/auth/callback`, `/dashboard`, `/cli/auth`, and `/groups` with shoo.dev OAuth alongside Greatplan invite sessions. Without it, `/auth/sign-in` and `/auth/callback` answer 503 ("Web sign-in is not configured on this deployment"), and `MINIPLAN_KEY_PAGE=open` enables the local owner pages.
+- **Slugs and wildcard draft subdomains.** Set `MINIPLAN_PUBLIC_BASE_URL=https://*.example.com` (or `MINIPLAN_CUSTOM_DOMAIN`, `MINIPLAN_CLOUDFLARE_ZONE_ID`, `MINIPLAN_WILDCARD_SUBDOMAINS=true` when running `pnpm cf:deploy`) to serve Drafts and custom `--slug` URLs at `<ref>.example.com` while keeping the dashboard, `/cli/auth`, and Groups apex-only. Accounts with the `custom-urls` flag can publish with `--slug <name>`.
+- **Rate limits.** `POST /api/uploads` (IP and API key limits), `POST /api/check` (IP limit), and `POST /cli/auth/keys` (key-mint limit) enforce fixed-window rate limits matching `postplan@0.0.6`, configurable via `UPLOAD_IP_RATE_LIMIT_*`, `UPLOAD_RATE_LIMIT_*`, and `KEY_MINT_RATE_LIMIT_*`.
+- **Favicons.** `/favicon.svg`, `/favicon.ico`, and `/favicon.png` are served on all hosts with `Cache-Control: public, max-age=86400`.
 
 ## Cloud counterparts
 
-| miniplan | bigplan |
+| Local (`infra/alchemy.run.ts`) | Cloudflare (`infra/cloudflare.run.ts`) |
 | --- | --- |
-| kind cluster `miniplan`, described in Alchemy | managed Kubernetes, the same Alchemy stack with a hosted cluster in place of `Kubernetes.LocalCluster` |
-| Postgres StatefulSet | managed Postgres |
-| Garage StatefulSet | an S3 or R2 bucket |
-| Secret copied from `.env` | External Secrets from Infisical |
-| loopback node port, path URLs | an ingress or tunnel, and a wildcard draft domain |
-| registry on `localhost:5030` | a hosted container registry |
+| kind cluster `miniplan`, described in Alchemy | Cloudflare Workers (`apps/server/src/worker.ts`) |
+| Postgres StatefulSet | Neon Postgres (`Neon.Project`) + Cloudflare Hyperdrive |
+| Garage StatefulSet | Cloudflare R2 bucket (`DraftStorageR2`) |
+| Secret copied from `.env` | Alchemy-managed Worker secrets (`secret_text`) |
+| loopback node port, path URLs | `workers.dev` or custom domain + wildcard draft route |
+| registry on `localhost:5030` | Rolldown Worker bundle uploaded by Alchemy |
 
-The server is configured by variables alone (`DATABASE_URL`, `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`, `AWS_DEFAULT_REGION`, `MINIPLAN_BOOTSTRAP_API_KEY`, `MINIPLAN_PUBLIC_BASE_URL`; the last two are still read under their old `POSTPLAN_` names) and reaches storage only through one Effect service, so each swap is a change of values.
+The server is configured by variables alone (`DATABASE_URL` or `HYPERDRIVE`, `AWS_*` or `DRAFTS` R2 binding, `MINIPLAN_BOOTSTRAP_API_KEY`, `MINIPLAN_SESSION_SECRET`, `MINIPLAN_PUBLIC_BASE_URL`; the last three are still read under their old `POSTPLAN_` names) and reaches storage only through one Effect service, so each swap is a change of layer/values.
 
 ## License
 

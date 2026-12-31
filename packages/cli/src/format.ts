@@ -49,7 +49,7 @@ export const timeAgo = (value: string | undefined | null, now = Date.now()): str
 export const shellQuote = (value: string): string =>
   /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`
 
-export const parseDraftRef = (input: string): string => {
+export const parseDraftRef = (input: string, apiUrl?: string): string => {
   if (!input.includes("://")) return input.toLowerCase()
   let url: URL
   try {
@@ -63,6 +63,17 @@ export const parseDraftRef = (input: string): string => {
       return decodeURIComponent(match[1]!).toLowerCase()
     } catch {
       throw new CliError(`Not a valid Draft URL: ${input}`)
+    }
+  }
+  if (apiUrl !== undefined) {
+    try {
+      const apiHost = new URL(apiUrl).hostname.toLowerCase()
+      const requestHost = url.hostname.toLowerCase()
+      if (requestHost.endsWith(`.${apiHost}`)) {
+        return requestHost.slice(0, -(apiHost.length + 1))
+      }
+    } catch {
+      throw new CliError(`${input} is not a miniplan Draft URL.`)
     }
   }
   throw new CliError(`${input} is not a miniplan Draft URL.`)

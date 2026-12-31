@@ -70,6 +70,8 @@ export const shell = (title: string, body: string, header = "", pageStyles = "")
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.png" type="image/png">
   <title>${escapeHtml(title)} — Greatplan</title>
   <style>${styles}${pageStyles}</style>
 </head>

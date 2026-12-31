@@ -1,17 +1,19 @@
 import * as ByteSize from "effect/ByteSize"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
 import { HttpIncomingMessage, HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
-import { keyPage, publicBaseUrl } from "../../config.ts"
+import { keyPage, publicBaseUrl, sessionSecret } from "../../config.ts"
 import { bootstrapAccountId, cleanText } from "../../domain/api-keys.ts"
 import { changesBetween } from "../../domain/changes.ts"
-import { getDraftPublicUrl, getRequestBaseUrl } from "../../domain/public-url.ts"
+import { getDraftPublicUrl, getDraftRefFromHost, getHomeUrl, getRequestBaseUrl } from "../../domain/public-url.ts"
 import { endSession, sessionDays, startSession } from "../../domain/web-sessions.ts"
-import { sessionCookie, sessionOf } from "../../http/session.ts"
+import { serveDraftSafely } from "../../http/serve.ts"
+import { sessionCookie, webOrInviteSessionOf } from "../../http/session.ts"
 import { signInPage } from "../../http/sign-in-pages.ts"
 import { forbidden, html, isSameOrigin, isTrustedHost, onLoopback, serverError, unavailable } from "../../http/web.ts"
-import { DraftStorage } from "../../storage/DraftStorage.ts"
+import { DraftStorage } from "../../storage/service.ts"
 import {
   accountGroups,
   cancelInvite,
@@ -77,10 +79,18 @@ const readForm = (request: Request) =>
 const nameFrom = (form: URLSearchParams, field: string) =>
   cleanText(form.get(field)?.replace(/\s+/g, " "), maxNameLength)
 
-export const viewerOf = Effect.fn("viewerOf")(function*(request: Request) {
-  const accountId = (yield* sessionOf(request))?.accountId
-  if (accountId !== undefined) return { accountId, signedIn: true } satisfies Viewer
-  if (onLoopback(request.headers)) return { accountId: bootstrapAccountId, signedIn: false } satisfies Viewer
+interface GroupViewer extends Viewer {
+  readonly isWebSignedIn: boolean
+}
+
+export const viewerOf = Effect.fn("viewerOf")(function*(request: Request, secret?: string) {
+  const session = yield* webOrInviteSessionOf(request, secret)
+  if (session !== undefined) {
+    return { accountId: session.accountId, signedIn: true, isWebSignedIn: session.web !== null } satisfies GroupViewer
+  }
+  if (onLoopback(request.headers)) {
+    return { accountId: bootstrapAccountId, signedIn: false, isWebSignedIn: false } satisfies GroupViewer
+  }
   return undefined
 })
 
@@ -89,9 +99,16 @@ export const GroupRoutes = HttpRouter.use(
     const sql = yield* SqlClient.SqlClient
     const storage = yield* DraftStorage
     const configuredBase = Option.getOrUndefined(yield* publicBaseUrl)?.trim().replace(/\/+$/, "") || undefined
+    const secret = Option.map(yield* sessionSecret, Redacted.value).pipe(Option.getOrUndefined)
+    const open = (yield* keyPage) || secret !== undefined
 
-    if (!(yield* keyPage)) {
-      for (const [method, path] of groupRoutes) yield* router.add(method, path, unavailable)
+    if (!open) {
+      for (const [method, path] of groupRoutes) {
+        yield* router.add(method, path, (request) =>
+          getDraftRefFromHost(configuredBase, request.headers["host"]) !== null
+            ? serveDraftSafely(request, configuredBase, sql, storage)
+            : Effect.succeed(unavailable))
+      }
       return
     }
 
@@ -112,6 +129,9 @@ export const GroupRoutes = HttpRouter.use(
       handle: (request: Request) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, SqlClient.SqlClient | HttpRouter.RouteContext>
     ) =>
       router.add(method, path, (request) => {
+        if (getDraftRefFromHost(configuredBase, request.headers["host"]) !== null) {
+          return serveDraftSafely(request, configuredBase, sql, storage)
+        }
         const allowed = method === "GET"
           ? isTrustedHost(request.headers["host"], configuredBase)
           : isSameOrigin(request.headers, configuredBase)
@@ -123,17 +143,17 @@ export const GroupRoutes = HttpRouter.use(
       })
 
     const withViewer = <E, R>(
-      handle: (viewer: Viewer, request: Request) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+      handle: (viewer: GroupViewer, request: Request) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
     ) =>
     (request: Request) =>
       Effect.gen(function*() {
-        const viewer = yield* viewerOf(request)
+        const viewer = yield* viewerOf(request, secret)
         return viewer === undefined ? page(signInPage, 401) : yield* handle(viewer, request)
       })
 
     const withGroup = <E, R>(
       handle: (
-        viewer: Viewer,
+        viewer: GroupViewer,
         group: OpenGroup,
         request: Request
       ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
@@ -146,7 +166,7 @@ export const GroupRoutes = HttpRouter.use(
         })
       )
 
-    const canCreate = (viewer: Viewer) => viewer.accountId === bootstrapAccountId
+    const canCreate = (viewer: GroupViewer) => viewer.accountId === bootstrapAccountId || viewer.isWebSignedIn
 
     yield* add(
       "GET",
@@ -305,7 +325,7 @@ export const GroupRoutes = HttpRouter.use(
             )
           }
           const token = yield* createInvite(group.id, name)
-          const base = configuredBase ?? getRequestBaseUrl(request.headers)
+          const base = getHomeUrl({ publicBaseUrl: configuredBase, requestBaseUrl: getRequestBaseUrl(request.headers) })
           return html(newInvitePage(viewer, group, name, `${base}/join/${token}`))
         })
       )
@@ -325,7 +345,7 @@ export const GroupRoutes = HttpRouter.use(
     )
 
     const signedInAccount = (request: Request) =>
-      viewerOf(request).pipe(Effect.map((viewer) => viewer?.signedIn ? viewer.accountId : undefined))
+      viewerOf(request, secret).pipe(Effect.map((viewer) => viewer?.signedIn ? viewer.accountId : undefined))
 
     const withInvite = <E, R>(
       handle: (

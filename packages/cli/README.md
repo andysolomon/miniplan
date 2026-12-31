@@ -38,7 +38,7 @@ The key and the address are saved in `~/.miniplan` (the key with mode 600), so l
 | `share <draft> --group <name>` | List a Draft in a Group. Add `--note <text>` to say one line about it |
 | `unshare <draft> --group <name>` | Take a Draft out of a Group |
 
-`<draft>` is a Draft id, a Draft URL, or a custom URL name. Every command but `auth logout` takes `--api-url`, and every command but `auth` takes `--json`. `publish` and `upload` take `--draft <draft>`, `--new` and `--description <text>`; `disable` takes `--reason <text>`.
+`<draft>` is a Draft id, a Draft URL, or a custom URL name. Every command but `auth logout` takes `--api-url`, and every command but `auth` takes `--json`. `check`, `publish` and `upload` take `--slug <name>`; `publish` and `upload` take `--draft <draft>`, `--new` and `--description <text>`; `disable` takes `--reason <text>`.
 
 ## Publish and share in one step
 

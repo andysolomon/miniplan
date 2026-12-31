@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { currentMigration, latestMigration } from "../db/migrations.ts"
-import { DraftStorage } from "../storage/DraftStorage.ts"
+import { DraftStorage } from "../storage/service.ts"
 
 const checkTimeout = "1500 millis"
 

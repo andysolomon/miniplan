@@ -3,7 +3,7 @@ import * as Option from "effect/Option"
 import { SqlClient } from "effect/sql"
 import { defaultTreeAdapter, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes, type TreeAdapter } from "parse5"
 import { parseDocument, ParseTooCostly, workFor } from "../policy/bounded-parse.ts"
-import { DraftStorage } from "../storage/DraftStorage.ts"
+import { DraftStorage } from "../storage/service.ts"
 
 type Node = DefaultTreeAdapterTypes.Node
 type Element = DefaultTreeAdapterTypes.Element

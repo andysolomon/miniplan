@@ -170,7 +170,7 @@ describe("run", () => {
     for (
       const [args, message] of [
         [["post", "x.html"], "Unknown command: post"],
-        [["upload", "x.html", "--slug", "demo"], "Unknown option '--slug'"],
+        [["upload", "x.html", "--bogus", "demo"], "Unknown option '--bogus'"],
         [["list", "--draft", "x"], "list does not take --draft"],
         [["upload"], "Usage: miniplan upload <path>"],
         [["auth"], "Unknown command: auth"]
@@ -389,10 +389,13 @@ describe("run", () => {
     expect(result.errors()).toContain("Not a valid Draft URL")
   })
 
-  it("upload refuses --new with --draft", async () => {
-    const result = capture()
-    expect(await run(["upload", "x.html", "--new", "--draft", "abc"], result.io, "0.0.0")).toBe(1)
-    expect(result.errors()).toBe("--new cannot be combined with --draft.")
+  it("upload refuses --new with --draft or --slug", async () => {
+    const withDraft = capture()
+    expect(await run(["upload", "x.html", "--new", "--draft", "abc"], withDraft.io, "0.0.0")).toBe(1)
+    expect(withDraft.errors()).toContain("--new cannot be combined with --draft or --slug")
+    const withSlug = capture()
+    expect(await run(["upload", "x.html", "--new", "--slug", "my-plan"], withSlug.io, "0.0.0")).toBe(1)
+    expect(withSlug.errors()).toContain("--new cannot be combined with --draft or --slug")
   })
 
   it("delete and disable call the server, and a missing Draft is an error", async () => {
@@ -507,7 +510,7 @@ describe("run", () => {
           [["--group", "Nope"], 'Nothing was published. You are not in a Group called "Nope". Yours: Checkout Team'],
           [["--group", "Checkout Team", "--note", "x".repeat(201)], "Nothing was published. The note has 201 characters, and the most is 200."],
           [["--note", "hi"], "--note needs --group <name>"],
-          [["--new", "--draft", "abc123def456"], "--new cannot be combined with --draft."]
+          [["--new", "--draft", "abc123def456"], "--new cannot be combined with --draft or --slug"]
         ] as const
       ) {
         const refused = await publish("plan.html", ...args)

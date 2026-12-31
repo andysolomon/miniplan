@@ -2,10 +2,10 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { type HttpServerRequest, HttpServerResponse } from "effect/http"
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { SqlClient } from "effect/sql"
-import { publicBaseUrl, uploadLimits } from "../config.ts"
+import { publicBaseUrl, rateLimitOptions, uploadLimits } from "../config.ts"
 import { cleanText, defaultApiKeyName, findApiKeyByToken, mintApiKey, revokeApiKey } from "../domain/api-keys.ts"
 import { uploadCapabilities } from "../domain/capabilities.ts"
 import { checkReport, requestPages } from "../domain/check.ts"
@@ -21,7 +21,7 @@ import { getDraftPublicUrl, getDraftRawUrl, getDraftVersionUrl, getRequestBaseUr
 import { normalizeSlug } from "../domain/slug.ts"
 import { slugRequestProblem, storeUpload, uploadFields, UploadRefused } from "../domain/uploads.ts"
 import { validateUpload } from "../policy/html-policy.ts"
-import { DraftStorage } from "../storage/DraftStorage.ts"
+import { DraftStorage } from "../storage/service.ts"
 import {
   Authorization,
   AuthorizationLive,
@@ -39,6 +39,7 @@ import {
   PayloadTooLarge,
   Unprocessable
 } from "./errors.ts"
+import { clientIp, createRateLimiter, tooManyRequestsResponse } from "./rate-limit.ts"
 import { readUploadJson } from "./upload-body.ts"
 
 const Me = Schema.Struct({
@@ -290,9 +291,6 @@ const refusedError = ({ error, status }: UploadRefused) => {
   }
 }
 
-const clientIp = (request: HttpServerRequest.HttpServerRequest): string | null =>
-  cleanText(request.headers["x-real-ip"]) ?? Option.getOrNull(request.remoteAddress)
-
 const maxUploadKeyLength = 200
 
 const UploadsHandlers = HttpApiBuilder.group(
@@ -302,7 +300,13 @@ const UploadsHandlers = HttpApiBuilder.group(
     const sql = yield* SqlClient.SqlClient
     const storage = yield* DraftStorage
     const limits = yield* uploadLimits
+    const rateLimits = yield* rateLimitOptions
     const baseUrl = Option.getOrUndefined(yield* publicBaseUrl)
+    const uploadKeyRateLimit = createRateLimiter({
+      windowMs: rateLimits.uploadKeyWindowMs,
+      max: rateLimits.uploadKeyMax,
+      keyPrefix: "upload-key"
+    })
 
     return handlers
       .handleRaw(
@@ -321,6 +325,8 @@ const UploadsHandlers = HttpApiBuilder.group(
         "upload",
         Effect.fn(function*({ request }) {
           const key = yield* CurrentApiKey
+          const keyLimit = uploadKeyRateLimit.check(key.id)
+          if (!keyLimit.ok) return tooManyRequestsResponse(keyLimit.retryAfter)
           const capabilities = uploadCapabilities(key.flags, limits)
           const body = yield* readUploadJson(request, capabilities.maxBytes)
 
@@ -475,7 +481,34 @@ const DraftSourceHandlers = HttpApiBuilder.group(
   })
 )
 
-export const ApiRoutes = HttpApiBuilder.layer(Api).pipe(
-  Layer.provide([ApiKeysHandlers, UploadsHandlers, DraftsHandlers, DraftSourceHandlers]),
-  Layer.provide([AuthorizationLive, UploadAuthorizationLive])
+const UploadIpRateLimit = Layer.unwrap(
+  Effect.gen(function*() {
+    const rateLimits = yield* rateLimitOptions
+    const uploadIpRateLimit = createRateLimiter({
+      windowMs: rateLimits.uploadIpWindowMs,
+      max: rateLimits.uploadIpMax,
+      keyPrefix: "upload-ip"
+    })
+    return HttpRouter.middleware(
+      (httpEffect) =>
+        Effect.gen(function*() {
+          const request = yield* HttpServerRequest.HttpServerRequest
+          const path = request.url.split("?")[0]
+          if (request.method === "POST" && (path === "/api/uploads" || path === "/api/check")) {
+            const check = uploadIpRateLimit.check(clientIp(request) ?? "anonymous")
+            if (!check.ok) return tooManyRequestsResponse(check.retryAfter)
+          }
+          return yield* httpEffect
+        }),
+      { global: true }
+    )
+  })
+)
+
+export const ApiRoutes = Layer.merge(
+  HttpApiBuilder.layer(Api).pipe(
+    Layer.provide([ApiKeysHandlers, UploadsHandlers, DraftsHandlers, DraftSourceHandlers]),
+    Layer.provide([AuthorizationLive, UploadAuthorizationLive])
+  ),
+  UploadIpRateLimit
 )

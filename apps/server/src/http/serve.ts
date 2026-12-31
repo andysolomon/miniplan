@@ -2,8 +2,10 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
+import { publicBaseUrl } from "../config.ts"
 import { type DraftRow, findPublicDraftVersion, type PageRow, type VersionRow } from "../domain/drafts.ts"
-import { DraftStorage } from "../storage/DraftStorage.ts"
+import { getDraftRefFromHost } from "../domain/public-url.ts"
+import { DraftStorage } from "../storage/service.ts"
 
 export const htmlType = "text/html; charset=utf-8"
 
@@ -83,7 +85,7 @@ interface DraftTarget {
   readonly segments: ReadonlyArray<string>
 }
 
-const draftTarget = (path: string): DraftTarget | undefined => {
+const draftTarget = (path: string, hostRef: string | null): DraftTarget | undefined => {
   const segments: Array<string> = []
   for (const raw of path.split("/").slice(1)) {
     let segment: string
@@ -95,90 +97,101 @@ const draftTarget = (path: string): DraftTarget | undefined => {
     if (segment.includes("/")) return undefined
     segments.push(segment)
   }
+  if (hostRef !== null) return { ref: hostRef, segments }
   if (segments[0] !== "d" || !segments[1]) return undefined
   return { ref: segments[1].toLowerCase(), segments: segments.slice(2) }
 }
+
+const sendPage = Effect.fn("sendPage")(function*(draft: DraftRow, version: VersionRow, page: PageRow) {
+  const storage = yield* DraftStorage
+  const html = yield* storage.get(page.object_key).pipe(
+    Effect.flatMap(Option.match({
+      onNone: () => Effect.die(new Error(`object ${page.object_key} is missing`)),
+      onSome: Effect.succeed
+    }))
+  )
+  return HttpServerResponse.text(html, {
+    contentType: htmlType,
+    headers: {
+      "content-security-policy": draftContentSecurityPolicy(page.has_inline_script === true),
+      "x-postplan-draft-id": draft.id,
+      "x-postplan-draft-version": String(Number(version.version_number))
+    }
+  })
+})
+
+export const serveDraft = Effect.fn("serveDraft")(function*(
+  request: HttpServerRequest.HttpServerRequest,
+  configuredBase: string | undefined
+) {
+  if (request.method !== "GET" && request.method !== "HEAD") return notFound
+  const sql = yield* SqlClient.SqlClient
+  const queryStart = request.url.indexOf("?")
+  const path = queryStart === -1 ? request.url : request.url.slice(0, queryStart)
+  const query = queryStart === -1 ? "" : request.url.slice(queryStart)
+  const redirectTo = (location: string) => HttpServerResponse.redirect(`${location}${query}`, { status: 302 })
+
+  const hostRef = getDraftRefFromHost(configuredBase, request.headers["host"])
+  const target = draftTarget(path, hostRef)
+  if (target === undefined) return notFound
+
+  let parts = target.segments
+  let versionNumber: number | undefined
+  if (parts[0] === "v") {
+    if (!/^[1-9]\d{0,8}$/.test(parts[1] ?? "")) return notFound
+    versionNumber = Number(parts[1])
+    parts = parts.slice(2)
+  }
+  const rawWithSlash = parts[0] === "raw" && parts.length === 2 && parts[1] === ""
+  if (parts[0] === "raw" && (parts.length === 1 || rawWithSlash)) parts = [""]
+
+  const found = yield* findPublicDraftVersion(target.ref, versionNumber)
+  if (found === undefined) return notFound
+  const { draft, version } = found
+
+  const multiPage = Number(version.page_count || 1) > 1
+  const pagePath = parts.join("/")
+
+  if (rawWithSlash && multiPage) return redirectTo(path.slice(0, -1))
+
+  if (pagePath === "" || pagePath === "index.html") {
+    if (parts.length === 0 && multiPage) return redirectTo(`${path}/`)
+    return yield* sendPage(draft, version, version)
+  }
+  if (!multiPage) return notFound
+
+  const candidates = pagePath.endsWith("/")
+    ? [`${pagePath}index.html`]
+    : pagePath.endsWith(".html")
+    ? [pagePath]
+    : [`${pagePath}.html`, `${pagePath}/index.html`]
+  const rows = yield* sql<PageRow & { readonly path: string }>`
+    SELECT * FROM draft_pages WHERE draft_version_id = ${version.id} AND path IN ${sql.in(candidates)}
+  `
+  const page = candidates.map((candidate) => rows.find((row) => row.path === candidate)).find(Boolean)
+  if (page === undefined) return notFound
+  if (page.path === `${pagePath}/index.html`) return redirectTo(`${path}/`)
+  return yield* sendPage(draft, version, page)
+})
+
+export const serveDraftSafely = (
+  request: HttpServerRequest.HttpServerRequest,
+  configuredBase: string | undefined,
+  sql: SqlClient.SqlClient,
+  storage: DraftStorage["Service"]
+) =>
+  serveDraft(request, configuredBase).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.provideService(DraftStorage, storage),
+    Effect.catchCause((cause) => Effect.logError("serving a draft failed", cause).pipe(Effect.as(internalError)))
+  )
 
 export const ServeRoutes = HttpRouter.use(
   Effect.fn(function*(router) {
     const sql = yield* SqlClient.SqlClient
     const storage = yield* DraftStorage
+    const configuredBase = Option.getOrUndefined(yield* publicBaseUrl)
 
-    const sendPage = Effect.fn("sendPage")(function*(draft: DraftRow, version: VersionRow, page: PageRow) {
-      const html = yield* storage.get(page.object_key).pipe(
-        Effect.flatMap(Option.match({
-          onNone: () => Effect.die(new Error(`object ${page.object_key} is missing`)),
-          onSome: Effect.succeed
-        }))
-      )
-      return HttpServerResponse.text(html, {
-        contentType: htmlType,
-        headers: {
-          "content-security-policy": draftContentSecurityPolicy(page.has_inline_script === true),
-          "x-postplan-draft-id": draft.id,
-          "x-postplan-draft-version": String(Number(version.version_number))
-        }
-      })
-    })
-
-    const serveDraft = Effect.fn("serveDraft")(function*(request: HttpServerRequest.HttpServerRequest) {
-      if (request.method !== "GET" && request.method !== "HEAD") return notFound
-      const queryStart = request.url.indexOf("?")
-      const path = queryStart === -1 ? request.url : request.url.slice(0, queryStart)
-      const query = queryStart === -1 ? "" : request.url.slice(queryStart)
-      const redirectTo = (location: string) => HttpServerResponse.redirect(`${location}${query}`, { status: 302 })
-
-      const target = draftTarget(path)
-      if (target === undefined) return notFound
-
-      let parts = target.segments
-      let versionNumber: number | undefined
-      if (parts[0] === "v") {
-        if (!/^[1-9]\d{0,8}$/.test(parts[1] ?? "")) return notFound
-        versionNumber = Number(parts[1])
-        parts = parts.slice(2)
-      }
-      const rawWithSlash = parts[0] === "raw" && parts.length === 2 && parts[1] === ""
-      if (parts[0] === "raw" && (parts.length === 1 || rawWithSlash)) parts = [""]
-
-      const found = yield* findPublicDraftVersion(target.ref, versionNumber).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql)
-      )
-      if (found === undefined) return notFound
-      const { draft, version } = found
-
-      const multiPage = Number(version.page_count || 1) > 1
-      const pagePath = parts.join("/")
-
-      if (rawWithSlash && multiPage) return redirectTo(path.slice(0, -1))
-
-      if (pagePath === "" || pagePath === "index.html") {
-        if (parts.length === 0 && multiPage) return redirectTo(`${path}/`)
-        return yield* sendPage(draft, version, version)
-      }
-      if (!multiPage) return notFound
-
-      const candidates = pagePath.endsWith("/")
-        ? [`${pagePath}index.html`]
-        : pagePath.endsWith(".html")
-        ? [pagePath]
-        : [`${pagePath}.html`, `${pagePath}/index.html`]
-      const rows = yield* sql<PageRow & { readonly path: string }>`
-        SELECT * FROM draft_pages WHERE draft_version_id = ${version.id} AND path IN ${sql.in(candidates)}
-      `
-      const page = candidates.map((candidate) => rows.find((row) => row.path === candidate)).find(Boolean)
-      if (page === undefined) return notFound
-      if (page.path === `${pagePath}/index.html`) return redirectTo(`${path}/`)
-      return yield* sendPage(draft, version, page)
-    })
-
-    yield* router.add(
-      "*",
-      "/*",
-      (request) =>
-        serveDraft(request).pipe(
-          Effect.catchCause((cause) => Effect.logError("serving a draft failed", cause).pipe(Effect.as(internalError)))
-        )
-    )
+    yield* router.add("*", "/*", (request) => serveDraftSafely(request, configuredBase, sql, storage))
   })
 )
