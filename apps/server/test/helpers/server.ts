@@ -28,14 +28,19 @@ export const memoryStorage = () => {
   return { objects, layer }
 }
 
+const defaultTestEnv: Record<string, string> = {
+  UPLOAD_IP_RATE_LIMIT_MAX: "0",
+  UPLOAD_RATE_LIMIT_MAX: "0",
+  KEY_MINT_RATE_LIMIT_MAX: "0"
+}
+
 export const testServer = (storage: Layer.Layer<DraftStorage>, env?: Record<string, string>) => {
   const bootstrapKey = randomToken(32)
   const start = Layer.effectDiscard(prepareDatabase).pipe(
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MINIPLAN_BOOTSTRAP_API_KEY: bootstrapKey } })))
   )
-  const routes = env === undefined
-    ? AppRoutes
-    : AppRoutes.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))))
+  const mergedEnv = { ...defaultTestEnv, ...env }
+  const routes = AppRoutes.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: mergedEnv }))))
   const layer = HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }).pipe(
     Layer.provideMerge(NodeHttpServer.layerTest),
     Layer.provide(storage),
