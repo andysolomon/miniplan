@@ -22,9 +22,10 @@ const customDomain = optionalEnv("MINIPLAN_CUSTOM_DOMAIN")
 const zoneId = optionalEnv("MINIPLAN_CLOUDFLARE_ZONE_ID")
 const zoneName = optionalEnv("MINIPLAN_CLOUDFLARE_ZONE_NAME")
 const wildcardEnabled = optionalEnv("MINIPLAN_WILDCARD_SUBDOMAINS") === "true" && customDomain !== undefined && zoneId !== undefined
+const defaultWorkersDevUrl = prod ? "https://miniplan.andrewsolomon-edu.workers.dev" : undefined
 const configuredPublicBaseUrl =
   optionalEnv("MINIPLAN_PUBLIC_BASE_URL") ??
-  (wildcardEnabled ? `https://*.${customDomain}` : customDomain ? `https://${customDomain}` : undefined)
+  (wildcardEnabled ? `https://*.${customDomain}` : customDomain ? `https://${customDomain}` : defaultWorkersDevUrl)
 
 export default Alchemy.Stack(
   appConfig.stackName,
