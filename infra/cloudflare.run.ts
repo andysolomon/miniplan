@@ -40,7 +40,8 @@ export default Alchemy.Stack(
       ...(prod ? { name: "miniplan" } : {}),
       orgId: neonOrgId,
       pgVersion: 18,
-      region: "aws-us-east-1"
+      region: "aws-us-east-1",
+      historyRetentionSeconds: 21600
     })
 
     yield* Command.Exec("Migrate", {
